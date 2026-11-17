@@ -64,6 +64,13 @@ func TestDoctorWarnsOnStrayCopiesAndGOBIN(t *testing.T) {
 	}
 	contains(t, s.out.String(), "WARN stray copy "+filepath.Join(s.home, "go", "bin", "engram"))
 	contains(t, s.out.String(), "WARN stray copy "+s.env.Target("gentle-ai")+".pre-gw")
+	notContains(t, s.out.String(), "WARN go env GOBIN") // consumer installs there on purpose
+}
+
+func TestWorkshopDoctorWarnsOnGOBINInBinDir(t *testing.T) {
+	s := workshopHost(t)
+	t.Setenv("GOBIN", s.env.BinDir())
+	cmdDoctor(s.env)
 	contains(t, s.out.String(), "WARN go env GOBIN")
 }
 

@@ -87,6 +87,7 @@ func TestSyncChildrenInstallIntoBinDirWithoutQuarantine(t *testing.T) {
 	contains(t, s.readCalls(), "upgrade GOBIN="+s.env.BinDir()+" ")
 	contains(t, fileBody(t, s.env.Target("engram")), "engram 3.7.0") // ours installs last
 	notContains(t, s.out.String(), "quarantine")
+	notContains(t, s.out.String(), "WARN go env GOBIN") // ~/.local/bin is the consumer install dir
 	if exists(s.env.Quarantine()) {
 		t.Fatal("consumer sync must not create a quarantine dir")
 	}

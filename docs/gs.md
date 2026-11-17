@@ -52,7 +52,7 @@ Plain `gs [args]` runs the official `gentle-shell` with the arguments unchanged 
 
 It warns about:
 
-- `go env GOBIN` set to `~/.local/bin`.
+- `go env GOBIN` set to `~/.local/bin` (workshop only; consumer hosts install there on purpose).
 - Stray copies (`~/go/bin/<name>`, `~/.local/bin/<name>.pre-gw`).
 - More than one `gentle-shell` on `PATH` (for example a stale pnpm global copy): `gentle-shell upgrade` updates one and `PATH` may run another.
 - Anything left in the quarantine dir (workshop).
