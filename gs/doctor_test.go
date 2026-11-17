@@ -76,3 +76,16 @@ func TestDoctorFailsWhenPathResolvesAnotherCopy(t *testing.T) {
 	}
 	contains(t, s.out.String(), "FAIL engram on PATH")
 }
+
+func TestDoctorWarnsOnSeveralGentleShellsOnPath(t *testing.T) {
+	s := newSandbox(t)
+	s.healthy()
+	other := filepath.Join(s.home, "pnpm", "bin")
+	s.script(filepath.Join(other, "gentle-shell"), `echo "gentle-shell 4.5.1-main.000000000000"`)
+	t.Setenv("PATH", os.Getenv("PATH")+":"+other)
+	if err := cmdDoctor(s.env); err != nil {
+		t.Fatalf("a second copy is a warning, not a failure: %v\n%s", err, s.out.String())
+	}
+	contains(t, s.out.String(), "WARN gentle-shell copies")
+	contains(t, s.out.String(), filepath.Join(other, "gentle-shell"))
+}

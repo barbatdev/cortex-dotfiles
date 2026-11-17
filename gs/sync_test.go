@@ -64,70 +64,50 @@ func fileBody(t *testing.T, p string) string {
 	return string(b)
 }
 
-func TestSyncBuildsPinnedMainCommitsAsRegularFiles(t *testing.T) {
+func TestSyncGoInstallsPinnedMainCommitsIntoBinDir(t *testing.T) {
 	s := consumerHost(t)
 	if err := runSync(s); err != nil {
 		t.Fatalf("sync failed: %v\n%s", err, s.out.String())
 	}
 	calls := s.readCalls()
-	contains(t, calls, "go install github.com/gentleman-programming/gentle-ai/v4/cmd/gentle-ai@"+aiSHA)
-	contains(t, calls, "go install github.com/Gentleman-Programming/engram/v3/cmd/engram@"+engramSHA)
-	for _, n := range []string{"engram", "gentle-ai"} {
-		fi, err := os.Lstat(s.env.Target(n))
-		if err != nil || !fi.Mode().IsRegular() {
-			t.Fatalf("%s must be a regular file: %v", n, err)
-		}
-	}
+	contains(t, calls, "go install github.com/gentleman-programming/gentle-ai/v4/cmd/gentle-ai@"+aiSHA+" GOBIN="+s.env.BinDir()+"\n")
+	contains(t, calls, "go install github.com/Gentleman-Programming/engram/v3/cmd/engram@"+engramSHA+" GOBIN="+s.env.BinDir()+"\n")
 	contains(t, fileBody(t, s.env.Target("engram")), "engram 3.7.0")
+	contains(t, s.out.String(), "gentle-ai install ("+aiSHA[:12]+")")
+	contains(t, s.out.String(), "engram install ("+engramSHA[:12]+")")
 	contains(t, s.out.String(), "engram (3.6.2 -> 3.7.0)")
 }
 
-func TestSyncReplacesSymlinkedBinaries(t *testing.T) {
+func TestSyncChildrenInstallIntoBinDirWithoutQuarantine(t *testing.T) {
 	s := consumerHost(t)
-	real := filepath.Join(s.home, "elsewhere", "engram")
-	s.script(real, engramBody("3.6.2", false))
-	os.Remove(s.env.Target("engram"))
-	os.Symlink(real, s.env.Target("engram"))
+	t.Setenv("UPGRADE_STRAY", "1") // gentle-shell upgrade drops a v1 engram into $GOBIN
 	if err := runSync(s); err != nil {
 		t.Fatalf("sync failed: %v\n%s", err, s.out.String())
 	}
-	fi, _ := os.Lstat(s.env.Target("engram"))
-	if fi.Mode()&os.ModeSymlink != 0 {
-		t.Fatal("engram must no longer be a symlink")
-	}
-	contains(t, fileBody(t, real), "engram 3.6.2") // the link target is left alone
-}
-
-func TestSyncQuarantinesStrayInstallsFromOtherSteps(t *testing.T) {
-	s := consumerHost(t)
-	t.Setenv("UPGRADE_STRAY", "1")
-	t.Setenv("GOBIN", s.env.BinDir()) // the host's own go env pointing at ~/.local/bin
-	err := runSync(s)
-	contains(t, s.readCalls(), "upgrade GOBIN="+s.env.Quarantine())
-	contains(t, fileBody(t, s.env.Target("engram")), "engram 3.7.0")
-	contains(t, s.out.String(), "WARN quarantine")
-	if err != nil {
-		t.Fatalf("a quarantined stray install is a warning, not a failure: %v\n%s", err, s.out.String())
+	contains(t, s.readCalls(), "upgrade GOBIN="+s.env.BinDir()+" ")
+	contains(t, fileBody(t, s.env.Target("engram")), "engram 3.7.0") // ours installs last
+	notContains(t, s.out.String(), "quarantine")
+	if exists(s.env.Quarantine()) {
+		t.Fatal("consumer sync must not create a quarantine dir")
 	}
 }
 
-func TestSyncNeverInstallsAPreV3Engram(t *testing.T) {
+func TestSyncPreV3EngramMakesSyncIncomplete(t *testing.T) {
 	s := consumerHost(t)
 	t.Setenv("ENGRAM_BUILD_PRE_V3", "1")
 	if runSync(s) == nil {
-		t.Fatal("a pre-v3 engram build must fail the sync")
+		t.Fatal("a pre-v3 engram must fail the sync")
 	}
+	contains(t, s.out.String(), "FAIL engram instance-id")
 	contains(t, s.out.String(), "INCOMPLETE")
-	contains(t, s.out.String(), "engram build")
-	contains(t, fileBody(t, s.env.Target("engram")), "engram 3.6.2") // old one kept
 }
 
-func TestSyncGentleAiUsesOurEngramAndQuarantinedGOBIN(t *testing.T) {
+func TestSyncGentleAiUsesOurEngramAndBinDir(t *testing.T) {
 	s := consumerHost(t)
 	if err := runSync(s); err != nil {
 		t.Fatalf("sync failed: %v\n%s", err, s.out.String())
 	}
-	contains(t, s.readCalls(), "gentle-ai sync --agents claude-code engram="+s.env.Target("engram")+" GOBIN="+s.env.Quarantine())
+	contains(t, s.readCalls(), "gentle-ai sync --agents claude-code engram="+s.env.Target("engram")+" GOBIN="+s.env.BinDir())
 }
 
 func TestSyncPassesGhTokenToGentleShell(t *testing.T) {

@@ -40,13 +40,16 @@ func (s *syncRun) skip(label, why string) {
 
 // cmdSync brings gentle-shell, gentle-ai and Engram to main.
 //
-// Determinism rules:
-//   - gentle-ai and engram are built by gs only, from the commit resolved once
-//     (GitHub main through gh, or the clean local clone on workshop hosts), and
-//     land in ~/.local/bin as regular files through an atomic rename.
-//   - Every other step runs with GOBIN pointed at a quarantine dir, so a
-//     `go install` done by gentle-shell or gentle-ai can never replace them.
-//   - The sync ends with the same checks as gs doctor; any failure is INCOMPLETE.
+// Consumer hosts (Mac, agent-dev) run each tool's own main installer, in an
+// order where ours lands last: gentle-shell upgrade, then `go install` of the
+// gentle-ai and engram main commits. Every child installs into ~/.local/bin
+// (GOBIN), the one place PATH, the engram service and the MCP configs use.
+//
+// Workshop hosts (agent-gentle) build from the clean local clones into a
+// staging dir, verify, and install atomically; every other step runs with
+// GOBIN in a quarantine dir.
+//
+// The sync ends with the same checks as gs doctor; any failure is INCOMPLETE.
 func cmdSync(e *Env) error {
 	s := &syncRun{e: e}
 	ws := isWorkshop(e)
@@ -61,13 +64,18 @@ func cmdSync(e *Env) error {
 		return err
 	}
 	// Children of the sync: GitHub through our gh token, Engram through our
-	// binary, stray Go installs into quarantine.
+	// binary. Workshop quarantines stray Go installs; consumer lets them land
+	// in BinDir, where our own installs run last.
 	os.RemoveAll(e.Quarantine())
-	if err := os.MkdirAll(e.Quarantine(), 0o755); err != nil {
-		return err
+	gobin := e.BinDir()
+	if ws {
+		gobin = e.Quarantine()
+		if err := os.MkdirAll(gobin, 0o755); err != nil {
+			return err
+		}
 	}
 	e.ChildEnv = append(e.ChildEnv,
-		"GOBIN="+e.Quarantine(),
+		"GOBIN="+gobin,
 		"GH_TOKEN="+token, "GITHUB_TOKEN="+token,
 		"GENTLE_AI_ENGRAM_BIN="+e.Target("engram"),
 		"GENTLE_SHELL_NO_AUTO_SETUP=1",
@@ -77,22 +85,21 @@ func cmdSync(e *Env) error {
 	var sources map[string]source
 	if ws {
 		sources = s.pullClones()
+		for _, b := range Managed {
+			if src, ok := sources[b.Name]; ok {
+				s.buildAndInstall(b, src)
+			}
+		}
 	} else {
 		sources = s.resolveMain()
 		s.upgradeShell(before["gentle-shell"])
-	}
-
-	engramChanged := false
-	for _, b := range Managed {
-		src, ok := sources[b.Name]
-		if !ok {
-			continue
-		}
-		changed, err := s.buildAndInstall(b, src)
-		if err == nil && changed && b.Name == "engram" {
-			engramChanged = true
+		for _, b := range Managed {
+			if src, ok := sources[b.Name]; ok {
+				s.goInstall(b, src)
+			}
 		}
 	}
+	engramChanged := before["engram"] != versions(e)["engram"]
 	if ws {
 		s.workshopDeps()
 	}
@@ -180,16 +187,23 @@ func (s *syncRun) resolveMain() map[string]source {
 	return out
 }
 
-// buildAndInstall builds b into a staging dir, verifies it, then atomically
+// goInstall installs b at the pinned main commit straight into BinDir, the
+// install method each repository documents.
+func (s *syncRun) goInstall(b Binary, src source) {
+	out, err := s.e.Output("", "go", "install", b.ImportPath()+"@"+src.sha)
+	s.step(fmt.Sprintf("%s install (%s)", b.Name, short(src.sha)), err, out)
+}
+
+// buildAndInstall (workshop) builds b into a staging dir, verifies it, then atomically
 // replaces ~/.local/bin/<name>. Reports whether the installed bytes changed.
-func (s *syncRun) buildAndInstall(b Binary, src source) (bool, error) {
+func (s *syncRun) buildAndInstall(b Binary, src source) {
 	label := fmt.Sprintf("%s build (%s)", b.Name, short(src.sha))
 	stage, err := os.MkdirTemp(s.e.StateDir(), "build-")
 	if err != nil {
 		os.MkdirAll(s.e.StateDir(), 0o755)
 		if stage, err = os.MkdirTemp(s.e.StateDir(), "build-"); err != nil {
 			s.step(label, err, "")
-			return false, err
+			return
 		}
 	}
 	defer os.RemoveAll(stage)
@@ -209,14 +223,12 @@ func (s *syncRun) buildAndInstall(b Binary, src source) (bool, error) {
 		}
 	}
 	if !s.step(label, err, out) {
-		return false, err
+		return
 	}
-	changed, err := installAtomic(built, s.e.Target(b.Name))
-	if err != nil {
+	if _, err := installAtomic(built, s.e.Target(b.Name)); err != nil {
 		s.step(b.Name+" install", err, "")
-		return false, err
+		return
 	}
-	return changed, nil
 }
 
 // verifyBuilt rejects a build before it can replace the installed binary.
@@ -393,6 +405,7 @@ func (s *syncRun) syncDotfiles() bool {
 // on the source and the toolchain, so an unchanged source changes nothing.
 func (s *syncRun) rebuildSelf() {
 	const label = "gs (self)"
+	os.MkdirAll(s.e.StateDir(), 0o755)
 	stage, err := os.MkdirTemp(s.e.StateDir(), "build-")
 	if err != nil {
 		s.step(label, err, "")
