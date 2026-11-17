@@ -12,7 +12,7 @@ S6. Doctor warns when PATH holds more than one gentle-shell (agent-dev had a sta
 
 ## Tasks
 T1 | S1-S3,S5,S6 | inline | done | consumer sync via own installers, doctor gentle-shell copies, 5 RED→GREEN tests, help + docs/gs.md | this commit
-T2 | S1,S3 | inline | pending | deploy on macOS and agent-dev: remove ~/go/bin strays, run gs sync end to end | -
+T2 | S1,S3 | inline | done | deploy on macOS and agent-dev: remove ~/go/bin strays, run gs sync end to end | both hosts sync exit 0, doctor exit 0, all at main (L6)
 
 ## Log
 L1. User request: "yo lo que digo es que capaz nos estamos complicando la vida. Este es la secuencia de comandos para actualizar: brew upgrade gentle-ai / gentle-ai sync / gentle-shell upgrade. Con eso, teniendo todo apuntado a main ya alcanzaría para gentle-ai y gentle-shell"
@@ -20,3 +20,4 @@ L2. User: "Si o si tengo que estar en main en todas mis maquinas". Machines: mac
 L3. Evidence: gentle-ai beta engram install uses .../engram/cmd/engram@main (no /v3) → reproduced `engram 1.20.1`; upstream gentle-ai #4354. GENTLE_AI_ENGRAM_BIN is honored by install only (docs/usage.md), not upgrade/strategy.go. brew-owned gentle-ai only receives stable.
 L4. User: "lo de engram lo vemos dentro del repo de engram ... acá no cruzamos trabajo entre repos así que planteame una solución acorde a como trabajamos nosotros". Approved: "si dale".
 L5. Decision: install dir stays ~/.local/bin (not ~/go/bin as first proposed) because the engram LaunchAgent (Mac) and systemd unit (agent-dev) ExecStart use ~/.local/bin/engram; moving would mean rewriting services and MCP configs.
+- L6 (T2): Deployed gs from f941cba. Removed ~/go/bin/{engram,gentle-ai} on Mac (kept .bak, gopls, govulncheck) and on agent-dev. Mac `GS_SKIP_DOTFILES=1 gs sync` exit 0; agent-dev `gs sync` exit 0 (dotfiles skipped: local changes). Both: gentle-shell skipped (already at main 652552becbb6), gentle-ai install (6daddcf1733c) ok, engram install (8a4ce2d948ca) ok, gentle-ai sync ok, engram service restart ok, no quarantine. `gs doctor` exit 0 on both; only WARNs: engram processes of live agent sessions on old binary (not killed). Sync also printed `WARN go env GOBIN: ~/.local/bin: any go install replaces gs-managed binaries` — this contradicts S3 (GOBIN=~/.local/bin is the intended owner); follow-up candidate.
