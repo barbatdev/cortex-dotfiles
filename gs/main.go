@@ -84,12 +84,13 @@ const usage = `gs - gentle-shell on main, plus one disposable worktree per PR
                            gs installs; changes nothing
 
   gs pr [repo] <n>         Review PR <n>: worktree (reused and updated if it
-                           exists), then Pi on it for shell PRs
+                           exists), then Pi on it with the review prompt
   gs issue [repo] <n>      Start issue <n>: race check (stops if the issue is
                            closed, assigned to someone other than you, or
                            referenced by an open PR; GS_FORCE=1 skips it), branch
-                           <type>/<n>-<slug> from origin/main, then Pi on it for
-                           shell issues
+                           <type>/<n>-<slug> from origin/main, then Pi on it with
+                           the kickoff prompt (any repo; gentle-shell loads the
+                           worktree's own code)
   gs new <repo> <name>     New branch <name> from fresh origin/main
   gs review <repo> <pr>    Check out someone else's PR to test or review it
   gs base <repo>           Clean origin/main worktree, to compare failures
