@@ -170,8 +170,9 @@ func preflight(e *Env, ws bool) (string, error) {
 
 // source is where a managed binary is built from.
 type source struct {
-	sha   string // pinned commit
-	clone string // workshop: local clone dir (built with go build); empty = go install @sha
+	sha    string // pinned commit
+	clone  string // workshop: local clone dir (built with go build); empty = go install @sha
+	module string // consumer: module path declared by go.mod at sha (follows major bumps)
 }
 
 func (s *syncRun) resolveMain() map[string]source {
@@ -182,15 +183,33 @@ func (s *syncRun) resolveMain() map[string]source {
 			s.step(b.Name+" main commit", fmt.Errorf("gh api did not return %s main", b.Repo), sha)
 			continue
 		}
-		out[b.Name] = source{sha: sha}
+		out[b.Name] = source{sha: sha, module: s.moduleAt(b, sha)}
 	}
 	return out
+}
+
+// moduleAt reads the module path from go.mod at sha, so a major bump
+// (gentle-ai v4 -> v5) needs no change in gs. Falls back to b.Module.
+func (s *syncRun) moduleAt(b Binary, sha string) string {
+	gomod, err := s.e.StdoutOf("", "gh", "api", "repos/"+Org+"/"+b.Repo+"/contents/go.mod?ref="+sha, "--jq", ".content|@base64d")
+	if err == nil {
+		for _, l := range strings.Split(gomod, "\n") {
+			if m, ok := strings.CutPrefix(strings.TrimSpace(l), "module "); ok && strings.TrimSpace(m) != "" {
+				return strings.TrimSpace(m)
+			}
+		}
+	}
+	return b.Module
 }
 
 // goInstall installs b at the pinned main commit straight into BinDir, the
 // install method each repository documents.
 func (s *syncRun) goInstall(b Binary, src source) {
-	out, err := s.e.Output("", "go", "install", b.ImportPath()+"@"+src.sha)
+	module := src.module
+	if module == "" {
+		module = b.Module
+	}
+	out, err := s.e.Output("", "go", "install", module+"/"+b.Pkg+"@"+src.sha)
 	s.step(fmt.Sprintf("%s install (%s)", b.Name, short(src.sha)), err, out)
 }
 

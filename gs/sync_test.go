@@ -70,12 +70,27 @@ func TestSyncGoInstallsPinnedMainCommitsIntoBinDir(t *testing.T) {
 		t.Fatalf("sync failed: %v\n%s", err, s.out.String())
 	}
 	calls := s.readCalls()
-	contains(t, calls, "go install github.com/gentleman-programming/gentle-ai/v4/cmd/gentle-ai@"+aiSHA+" GOBIN="+s.env.BinDir()+"\n")
+	contains(t, calls, "go install github.com/gentleman-programming/gentle-ai/v5/cmd/gentle-ai@"+aiSHA+" GOBIN="+s.env.BinDir()+"\n")
 	contains(t, calls, "go install github.com/Gentleman-Programming/engram/v3/cmd/engram@"+engramSHA+" GOBIN="+s.env.BinDir()+"\n")
 	contains(t, fileBody(t, s.env.Target("engram")), "engram 3.7.0")
 	contains(t, s.out.String(), "gentle-ai install ("+aiSHA[:12]+")")
 	contains(t, s.out.String(), "engram install ("+engramSHA[:12]+")")
 	contains(t, s.out.String(), "engram (3.6.2 -> 3.7.0)")
+}
+
+func TestSyncInstallsTheModulePathOfTheMainCommit(t *testing.T) {
+	s := consumerHost(t)
+	prev := strings.TrimPrefix(fileBody(t, filepath.Join(s.stubs, "gh")), "#!/bin/sh\n")
+	s.stub("gh", `case "$*" in
+  "api repos/Gentleman-Programming/gentle-ai/contents/go.mod?ref=`+aiSHA+` --jq .content|@base64d") printf 'module github.com/gentleman-programming/gentle-ai/v5\n\ngo 1.25\n'; exit 0 ;;
+esac
+`+prev)
+	if err := runSync(s); err != nil {
+		t.Fatalf("sync failed: %v\n%s", err, s.out.String())
+	}
+	contains(t, s.readCalls(), "go install github.com/gentleman-programming/gentle-ai/v5/cmd/gentle-ai@"+aiSHA)
+	// engram's go.mod could not be read: the built-in module path is used.
+	contains(t, s.readCalls(), "go install github.com/Gentleman-Programming/engram/v3/cmd/engram@"+engramSHA)
 }
 
 func TestSyncChildrenInstallIntoBinDirWithoutQuarantine(t *testing.T) {
