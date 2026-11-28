@@ -41,6 +41,7 @@ export const popsUp = (e) => e?.state === "failed";
 // The alert keys this window saw last (`seen`: address → key) against the cards now: an event for
 // each key that is new. The first look (seen null) only seeds, so a start alerts nothing.
 export function transitions(seen, cards) {
+  if (seen === null && !cards?.length) return { seen, events: [] };
   const next = {};
   const events = [];
   for (const c of cards ?? []) {
@@ -79,4 +80,11 @@ export function awaySummary(log, from) {
   if (n.failed) parts.push(`${n.failed} failed`);
   if (n.blocked) parts.push(`${n.blocked} need${n.blocked === 1 ? "s" : ""} you`);
   return parts.length ? parts.join(" · ") : null;
+}
+
+// Only remove the batch once its claims have been resolved.
+export async function retryClaims(pending, claim) {
+  const events = [...pending.values()];
+  await claim(events);
+  for (const event of events) if (pending.get(event.key) === event) pending.delete(event.key);
 }

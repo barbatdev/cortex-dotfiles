@@ -31,7 +31,7 @@ export function classify(link, source) {
   if (link?.kind === "file") {
     if (!link.line) return { kind: "pass" };
     let path = link.path ?? bare(raw);
-    if (!path) return { kind: "pass" };
+    if (!path || /[\x00-\x1f\x7f-\x9f]/.test(path)) return { kind: "pass" };
     if (!isAbs(path)) {
       if (!source?.cwd) return { kind: "pass" };
       path = `${source.cwd.replace(/\/+$/, "")}/${path.replace(/^\.\//, "")}`;

@@ -92,3 +92,11 @@ test("the local URL keeps path and query", () => {
   assert.equal(localUrl("http://localhost:5173/a?b=1#c", 5174), "http://localhost:5174/a?b=1#c");
   assert.equal(localUrl("http://127.0.0.1:8080/", 8080), "http://localhost:8080/");
 });
+
+
+test("file links with control characters do not enter the Neovim handler", () => {
+  for (const escaped of ["\n", "\r", "\t", "\x1b", "\x7f"]) {
+    const path = `/repo/a${escaped}b`;
+    assert.deepEqual(classify({ kind: "file", path, line: 3 }, {}), { kind: "pass" });
+  }
+});
