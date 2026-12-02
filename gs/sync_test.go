@@ -44,7 +44,7 @@ chmod +x "$GOBIN"/*`)
 	os.WriteFile(ver, []byte("4.5.1-main.111111111111\n"), 0o644)
 	s.stub("gentle-shell", `case "$1" in
   --version) echo "gentle-shell $(cat "$HOME/shellver")" ;;
-  upgrade) echo "upgrade GOBIN=$GOBIN token=${GH_TOKEN:-}" >> "$CALLS"
+  upgrade) echo "upgrade GOBIN=$GOBIN token=${GH_TOKEN:-} cwd=$(pwd -P)" >> "$CALLS"
     [ -n "${UPGRADE_STRAY:-}" ] && { mkdir -p "$GOBIN"; echo v1 > "$GOBIN/engram"; }
     [ "${UPGRADE_RC:-0}" = 0 ] && echo "4.5.1-main.abcdef123456" > "$HOME/shellver"
     exit "${UPGRADE_RC:-0}" ;;
@@ -136,6 +136,20 @@ func TestSyncPassesGhTokenToGentleShell(t *testing.T) {
 	s := consumerHost(t)
 	runSync(s)
 	contains(t, s.readCalls(), "token=tok")
+}
+
+// pnpm reads packageManager and workspace files from its cwd, so the upgrade
+// must not inherit the directory gs sync was started from.
+func TestSyncRunsShellUpgradeFromHome(t *testing.T) {
+	s := consumerHost(t)
+	wd, _ := os.Getwd()
+	if err := os.Chdir(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chdir(wd) })
+	runSync(s)
+	home, _ := filepath.EvalSymlinks(s.home)
+	contains(t, s.readCalls(), "cwd="+home+"\n")
 }
 
 func TestSyncFailedUpgradeIsIncompleteButBinariesStillUpdate(t *testing.T) {
