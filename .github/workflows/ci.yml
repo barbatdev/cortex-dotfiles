@@ -63,6 +63,9 @@ jobs:
       - name: Check Cortex shell integration
         run: ./scripts/check-cortex-shell-integration.sh
 
+      - name: Check Herdr home asset sync
+        run: python3 tests/herdr_sync_test.py
+
       - name: Check navigation shortcuts
         run: ./scripts/check-navigation-shortcuts.sh
 
