@@ -9,7 +9,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { agents, terminals, spaces, run, theme, shared, setShared, setAgentOrder, window, layout, setBadge, notify, home, exec, readTextFile, writeTextFile, checking } from "herdr";
 import { FeedSource, isGentle, liveState, needsYou, selectSession } from "./feed.js";
 import { agentCards, traySummary, buildCard, sortCards, splitCards, liveAgents, timeAgo, disambiguate, idleSince, freshIdle, sections, recencyGroups, todaySummary, lastFinished, programIcon, machineIcon, pillLabel, idleLines } from "./model.js";
-import { badgeText, transitions, claimAlerts, awaySummary, AWAY_MS, CLAIM_MS, popsUp } from "./alerts.js";
+import { badgeText, transitions, claimAlerts, awaySummary, AWAY_MS, CLAIM_MS, popsUp, retryClaims } from "./alerts.js";
 
 const ICON = { sub: "mods/refactoria-agents/icons/sub.svg", chev: "mods/refactoria-agents/icons/chev.svg", archive: "mods/refactoria-agents/icons/archive.svg", calm: "mods/refactoria-agents/icons/calm.svg" };
 
@@ -67,7 +67,8 @@ export default class Agents extends View {
     this.seen = null;
     this.log = [];
     this.awayAt = null;
-    this.claims = Promise.resolve();
+    this.pendingClaims = new Map();
+    this.claiming = false;
     cx.timer.every(30000, (cx) => cx.notify());
   }
 
@@ -80,7 +81,13 @@ export default class Agents extends View {
     const r = transitions(this.seen, cards);
     this.seen = r.seen;
     this.log = [...this.log.filter((e) => now - e.at < CLAIM_MS), ...r.events.map((e) => ({ state: e.state, at: now, address: e.address }))];
-    if (r.events.length) this.claims = this.claims.then(() => this.claim(r.events)).catch((e) => console.log(`refactoria-agents: alert claim failed: ${e}`));
+    for (const event of r.events) this.pendingClaims.set(event.key, event);
+    if (!this.claiming && this.pendingClaims.size) {
+      this.claiming = true;
+      retryClaims(this.pendingClaims, (events) => this.claim(events))
+        .catch((e) => console.log(`refactoria-agents: alert claim failed; still pending: ${e}`))
+        .finally(() => { this.claiming = false; });
+    }
     const w = window();
     if (w && (!w.active || !w.visible)) this.awayAt ??= now;
     else if (w && this.awayAt != null) {
@@ -100,7 +107,10 @@ export default class Agents extends View {
     for (let attempt = 0; attempt < 5; attempt++) {
       const text = await readTextFile(path);
       const r = claimAlerts(text, events.map((e) => e.key), Date.now());
-      try { await writeTextFile(path, r.text, text); } catch { continue; }
+      try { await writeTextFile(path, r.text, text); } catch (error) {
+        if (attempt === 4) throw error;
+        continue;
+      }
       for (const e of events) if (popsUp(e) && r.won.includes(e.key)) notify(e.alert);
       return;
     }

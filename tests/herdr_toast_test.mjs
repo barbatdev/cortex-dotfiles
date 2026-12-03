@@ -3,7 +3,7 @@
 // and the look of the refactoria-toast mod.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { badgeText, alertKey, alertFor, transitions, claimAlerts, awaySummary, AWAY_MS, popsUp } from "../herdr/desktop/mods/refactoria-agents/alerts.js";
+import { badgeText, alertKey, alertFor, transitions, claimAlerts, awaySummary, AWAY_MS, popsUp, retryClaims } from "../herdr/desktop/mods/refactoria-agents/alerts.js";
 import { QUESTION_ELSEWHERE } from "../herdr/desktop/mods/refactoria-agents/model.js";
 import { toastLook } from "../herdr/desktop/mods/refactoria-toast/look.js";
 
@@ -99,4 +99,23 @@ test("only failures pop a toast: Herdr already notifies needs-you and finished t
   assert.equal(popsUp({ state: "failed" }), true);
   assert.equal(popsUp({ state: "blocked" }), false);
   assert.equal(popsUp({ state: "done" }), false);
+});
+
+
+test("an empty startup render does not turn an existing failure into an alert", () => {
+  const empty = transitions(null, []);
+  const seeded = transitions(empty.seen, [card({ status: "failed" })]);
+  assert.equal(empty.seen, null);
+  assert.deepEqual(seeded.events, []);
+});
+
+test("a failed claim stays pending for the next render without discarding newer events", async () => {
+  const pending = new Map([["a", { key: "a" }]]);
+  await assert.rejects(retryClaims(pending, async () => {
+    pending.set("b", { key: "b" });
+    throw new Error("claim conflict");
+  }), /claim conflict/);
+  assert.deepEqual([...pending.keys()], ["a", "b"]);
+  await retryClaims(pending, async (events) => assert.deepEqual(events.map(e => e.key), ["a", "b"]));
+  assert.equal(pending.size, 0);
 });

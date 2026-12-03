@@ -465,7 +465,9 @@ func (s *syncRun) upgradeShell(version string) {
 		s.skip(label, "already at main "+built)
 		return
 	}
-	out, err := s.e.Output("", "gentle-shell", "upgrade", "--channel", "main")
+	// Run from HOME: the upgrade's global pnpm install inherits the cwd, and a
+	// project's packageManager/pnpm-workspace.yaml there breaks it silently.
+	out, err := s.e.Output(s.e.Home, "gentle-shell", "upgrade", "--channel", "main")
 	if err != nil && strings.Contains(out, "HTTP 403") {
 		out += "\n(gentle-shell queries GitHub without a token: unauthenticated rate limit; gs sync again later)"
 	}
