@@ -19,6 +19,9 @@ function utf8(bytes) {
       if (c === undefined || (c & 0xc0) !== 0x80) return null;
       cp = (cp << 6) | (c & 0x3f);
     }
+    // Reject overlong forms and non-scalar values before constructing the string.
+    const min = [0, 0x80, 0x800, 0x10000][n];
+    if (cp < min || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) return null;
     out += String.fromCodePoint(cp);
     i += n + 1;
   }
