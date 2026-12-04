@@ -7,6 +7,8 @@ import json
 import os
 import shutil
 import subprocess
+import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -82,6 +84,69 @@ class LiveConfigTest(unittest.TestCase):
         result = subprocess.run(["rex", "do", "worktree_open", "bogus=1"], capture_output=True, text=True)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('no argument named "bogus"', result.stderr)
+
+
+@unittest.skipUnless(HAS_REX, "rex CLI not installed")
+class LiveEventsTest(unittest.TestCase):
+    """T4 (S3): rex/events.lua labels blocks from pwd and exit events."""
+
+    def test_events_lib_formats_labels(self):
+        script = Path(os.environ.get("TMPDIR", "/tmp")) / "rex_events_lib.lua"
+        script.write_text(
+            'package.path = "%s/?.lua;" .. package.path\n'
+            'local lib = require("events_lib")\n'
+            'print(rex.json.encode({\n'
+            '  path = lib.url_to_path("file://host/Users/me/My%%20Repo/"),\n'
+            '  base = lib.basename("/Users/me/My Repo/"),\n'
+            '  ok = lib.format_label("repo", 0),\n'
+            '  fail = lib.format_label("repo", 1),\n'
+            '}))\n' % REX
+        )
+        result = subprocess.run(["rex", "do", str(script)], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), {
+            "path": "/Users/me/My Repo/", "base": "My Repo", "ok": "repo", "fail": "repo \u2717 1",
+        })
+
+    def test_pwd_change_relabels_block_with_repo_name(self):
+        scratch = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, scratch, True)
+        repo = scratch / "events-repo"
+        (repo / "sub").mkdir(parents=True)
+        subprocess.run(["git", "init", "-q", str(repo)], check=True)
+        watcher = subprocess.Popen(
+            ["rex", "do", str(REX / "events.lua"), "--all", "--for", "20s"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        self.addCleanup(watcher.wait, 5)
+        self.addCleanup(watcher.terminate)
+        time.sleep(1)
+        win = json.loads(subprocess.run(
+            ["rex", "window", "new", "--focus=false", "--cwd", str(scratch), "--json"],
+            capture_output=True, text=True, check=True,
+        ).stdout)
+        window_id = win.get("window_id") or win["window"]["window_id"]
+        self.addCleanup(subprocess.run, ["rex", "window", "close", window_id], capture_output=True)
+        label = None
+        blocks = []
+        for _ in range(3):
+            time.sleep(1)
+            blocks = [b for b in json.loads(subprocess.run(
+                ["rex", "block", "ls", "--json"], capture_output=True, text=True, check=True,
+            ).stdout)["blocks"] if b.get("window_id") == window_id]
+            if blocks:
+                break
+        block_id = blocks[0]["block_id"]
+        # The shell may not emit OSC 7 on cd, so the test reports the pwd itself.
+        subprocess.run(["rex", "block", "send", "-b", block_id, "cd '%s' && printf '\\033]7;file://localhost%%s\\007' \"$PWD\"\n" % (repo / "sub")], check=True, capture_output=True)
+        for _ in range(20):
+            time.sleep(0.5)
+            label = next(b["label"] for b in json.loads(subprocess.run(
+                ["rex", "block", "ls", "--json"], capture_output=True, text=True, check=True,
+            ).stdout)["blocks"] if b["block_id"] == block_id)
+            if label == "events-repo":
+                break
+        self.assertEqual(label, "events-repo")
 
 
 if __name__ == "__main__":
