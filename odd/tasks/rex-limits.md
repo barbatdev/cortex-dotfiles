@@ -38,7 +38,7 @@ Explorar hasta dónde llega la personalización de Rex (terminal + multiplexor, 
 - T15 (S7): correcciones de la review del #144 — (a) `refresh_all_batched` no deja `batching` trabado si un lote falla y no pisa entradas refrescadas por `pwd_changed`; (b) `checkout_pr` limpia el worktree si `gh pr checkout` falla y no reutiliza uno sin checkout; (c) todo `git` que corre sobre rutas reportadas por OSC 7 usa `-c core.fsmonitor=false`; (d) `.tmp` único por escritor y `spaces_refresh` no bloquea el handler. Commit 616121a. ✅
 - T16 (S7): arranque automático de `rex/events.lua` — LaunchAgent macOS (KeepAlive) instalado por `install.sh` con backup/symlink como el resto. Commit e3cb35f. ✅
 - T17 (S8): dock TUI `rex/dock.py` (curses, paleta refactoria) en un pane angosto a la izquierda con secciones Espacios / Agentes / GitHub; datos vía los módulos Lua existentes (`rex do`); Enter actúa (abrir espacio, saltar al agente, abrir PR); acción `dock_toggle` en `ctrl+a b`. Commit 4ab34a7. ✅
-- T17b (S8): ajustes del dock tras revisión — (a) Espacios = solo sesiones abiertas de Rex (cada sesión con su repo/branch ↑↓● desde la caché; Enter la selecciona), el picker `ctrl+a shift+s` sigue cubriendo todo ~/dev; (b) ancho ~34 columnas: la proporción se calcula desde el ancho real de la ventana al abrir. Commit pendiente.
+- T17b (S8): ajustes del dock tras revisión — (a) Espacios = solo sesiones abiertas de Rex (cada sesión con su repo/branch ↑↓● desde la caché; Enter la selecciona), el picker `ctrl+a shift+s` sigue cubriendo todo ~/dev; (b) ancho ~34 columnas: la proporción se calcula desde el ancho real de la ventana al abrir. Commit ca9112d. ✅
 
 ## Log
 
