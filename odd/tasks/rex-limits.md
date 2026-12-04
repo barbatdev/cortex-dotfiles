@@ -1,0 +1,33 @@
+# Rex al límite: personalización y automatización
+
+Explorar hasta dónde llega la personalización de Rex (terminal + multiplexor, Superlogical) y portar lo que hoy hace Herdr. Rama `feat/rex`, worktree `cortex-dotfiles-rex`.
+
+## Specs
+
+- S1 (usuario, verbatim): "vamos a llevar rex al límite. Quiero ver que capacidad tiene en cuanto a personalización. Lo primero es ver si podemos mudar el estilo visual de herdr a rex"
+- S2 (usuario, elección): Lua avanzado — acciones propias con `rex.ui.pick` (p. ej. selector de worktrees/proyectos que abre sesiones armadas).
+- S3 (usuario, elección): Eventos — `rex.on` reaccionando a cambios de cwd o fin de comandos, al estilo de los mods de agentes de Herdr.
+- S4 (usuario, elección): Program status protocol — que los agentes reporten working/blocked/done y se vea en las tabs, como `refactoria-agents`.
+- S5 (usuario, verbatim): "en orden del 1 al 3. Igualmente me gustaría armar un roadmap con pruebas, odd y un todo" — cada etapa con pruebas reproducibles.
+
+## Descubrimientos
+
+- Ajustes visuales de Rex for Mac viven en `defaults` (`com.superlogical.rex`, claves `Workspace.*`, nombres extraídos del binario) y se aplican en vivo. No hay acciones ni Lua para Settings.
+- Themes custom: blob JSON en `Workspace.customThemes`; el import requiere la GUI (Settings → Themes → Import Theme, formato Ghostty/iTerm).
+- `init.lua` es Lua 5.1; `rex config check` valida la carga; `rex do` ejecuta scripts Lua contra el server.
+
+## Tasks
+
+- T1 (S1): look RefactorIA de Herdr en Rex — `rex/init.lua` versionado, `rex/themes/refactoria`, `rex/appearance.sh`. Prueba: `rex config check` + `defaults read` + captura visual. Commit `de4cc8e`. ✅
+- T2 (S5): roadmap ODD + pruebas — este documento, entrada en `odd/roadmap.md`, `tests/rex_test.py` (unittest; checks vivos se saltean sin rex). ✅
+- T3 (S2): acciones Lua con `rex.ui.pick` — selector de worktrees/proyectos que abre sesión con layout. Prueba: acción listada en `rex actions` e invocable no interactivamente. Commit pendiente.
+- T4 (S3): handlers `rex.on` — reacción a cwd/fin de programa. Prueba: script `rex do` que dispara el evento y verifica el efecto. Commit pendiente.
+- T5 (S4): program status protocol desde agentes (Pi/Claude) hacia tabs de Rex. Prueba: emitir la secuencia y leer el estado con la API (`program_status`). Commit pendiente.
+
+## Log
+
+- L1 (usuario): "en un nuevo wortree vamos a trabajar en algo nuevo, es un terminal llamado rex. Ya tienes skills instaladas para poder manejarlo completamente"
+- L2 (usuario): "vamos a llevar rex al límite. Quiero ver que capacidad tiene en cuanto a personalización. Lo primero es ver si podemos mudar el estilo visual de herdr a rex"
+- L3 (usuario): "si vamos con todo, paso a paso a ver hasta donde llegamos" → T1 hecho; usuario: "quedó divino".
+- L4 (usuario): "todo eso estoy seguro que pudiste haberlo hecho vos directamente" → ajustes de UI aplicados vía `defaults` en lugar de pedirlos en la GUI.
+- L5 (usuario): "en orden del 1 al 3. Igualmente me gustaría armar un roadmap con pruebas, odd y un todo"
