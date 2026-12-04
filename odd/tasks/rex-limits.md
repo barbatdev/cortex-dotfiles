@@ -21,7 +21,7 @@ Explorar hasta dónde llega la personalización de Rex (terminal + multiplexor, 
 - T1 (S1): look RefactorIA de Herdr en Rex — `rex/init.lua` versionado, `rex/themes/refactoria`, `rex/appearance.sh`. Prueba: `rex config check` + `defaults read` + captura visual. Commit `de4cc8e`. ✅
 - T2 (S5): roadmap ODD + pruebas — este documento, entrada en `odd/roadmap.md`, `tests/rex_test.py` (unittest; checks vivos se saltean sin rex). ✅
 - T3 (S2): acciones Lua con `rex.ui.pick` — selector de worktrees/proyectos que abre sesión con layout. Prueba: acción listada en `rex actions` e invocable no interactivamente. Commit 3a93a82. ✅
-- T4 (S3): handlers `rex.on` — reacción a cwd/fin de programa. Prueba: script `rex do` que dispara el evento y verifica el efecto. Commit pendiente.
+- T4 (S3): handlers `rex.on` — reacción a cwd/fin de programa. Prueba: script `rex do` que dispara el evento y verifica el efecto. Commit ba90e93. ✅
 - T5 (S4): program status protocol desde agentes (Pi/Claude) hacia tabs de Rex. Prueba: emitir la secuencia y leer el estado con la API (`program_status`). Commit pendiente.
 
 ## Log
@@ -32,3 +32,4 @@ Explorar hasta dónde llega la personalización de Rex (terminal + multiplexor, 
 - L4 (usuario): "todo eso estoy seguro que pudiste haberlo hecho vos directamente" → ajustes de UI aplicados vía `defaults` en lugar de pedirlos en la GUI.
 - L5 (usuario): "en orden del 1 al 3. Igualmente me gustaría armar un roadmap con pruebas, odd y un todo"
 - L6: T3 — `rex config check` falló con `rex.action: field "keywords" must be a string, got table` (un error tumba toda la config); corregido y cubierto por `LiveConfigTest`. 313 worktrees listados en ~1s.
+- L7: T4 — `rex/events.lua` + `rex/events_lib.lua`; RED: `module events_lib not found` y label `'shell' != 'events-repo'`. La zsh actual no emite OSC 7 en `cd` (solo llega `process_changed`), así que el test e2e emite OSC 7 explícito. GREEN: `python3 -m unittest tests/rex_test.py` → 9 tests OK.
