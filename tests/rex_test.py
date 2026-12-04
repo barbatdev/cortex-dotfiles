@@ -929,6 +929,8 @@ end
         self.addCleanup(subprocess.run, ["rex", "window", "close", window_id], capture_output=True)
         shell = (win.get("block_ids") or win["window"]["block_ids"])[0]
         env = {**os.environ, "REX_BLOCK": shell}
+        size = 'print(rex.json.encode(rex.block.call("com.superlogical.terminal", "size", { block_id = rex.args.b })))'
+        window_cols = rex_lua(self, "rex_dock_cols", size, "b=" + shell)["columns"]  # shell = whole window
         first = subprocess.run(["rex", "do", "dock_toggle"], capture_output=True, text=True, env=env)
         self.assertEqual(first.returncode, 0, first.stderr)
         docks = [b for b in self.blocks(window_id) if b["label"] == "dock"]
@@ -945,8 +947,57 @@ end
         self.assertIn("Espacios", screen)
         self.assertIn("Agentes", screen)
         self.assertNotIn("GitHub", screen)
-        self.assertRegex(screen, r"Espacios\s+\d+\n")  # spaces loaded from spaces.list()
+        self.assertRegex(screen, r"Espacios\s+\d+\n")  # open sessions from spaces.sessions()
+        # T17b: ~34 columns, not a fixed 22%. A window no app shows keeps every block at its default
+        # size, so the dock's width is its layout share times the window's columns measured before.
+        share = rex_lua(self, "rex_dock_share", """
+for _, w in ipairs(rex.session.view({}).windows) do
+  if w.window_id == rex.args.w then print(rex.json.encode(w.layers[1].layout.split.before.rect[3])) end
+end
+""", "w=" + window_id)
+        self.assertTrue(28 <= share * window_cols <= 40, (share, window_cols))
         second = subprocess.run(["rex", "do", "dock_toggle"], capture_output=True, text=True, env=env)
         self.assertEqual(second.returncode, 0, second.stderr)
         self.assertEqual(json.loads(second.stdout), {"open": False, "block": docks[0]["block_id"]})
         self.assertEqual([b["block_id"] for b in self.blocks(window_id)], [shell])
+
+
+@unittest.skipUnless(HAS_REX, "rex CLI not installed")
+class LiveDockSpacesTest(unittest.TestCase):
+    """T17b (S8): the dock's Espacios are the open Rex sessions with repo/branch from the cache; width ~34 cols."""
+
+    def test_session_row_uses_cache_of_the_enclosing_worktree(self):
+        rows = rex_lua(self, "rex_dock_rows", """
+local s = require("spaces")
+local cache = {
+  ["/d/repo"] = { branch = "main", ahead = 0, behind = 0, dirty = false },
+  ["/d/repo-wt"] = { branch = "feat/x", ahead = 1, behind = 2, dirty = true },
+}
+print(rex.json.encode({
+  s.session_row({ session_id = "s1", label = "one" }, "/d/repo-wt/src/lib", cache, "s1"),
+  s.session_row({ session_id = "s2", label = "two" }, "/d/repo", cache, "s1"),
+  s.session_row({ session_id = "s3", label = "three" }, "/tmp/plain", cache, "s1"),
+  s.session_row({ session_id = "s4", label = "four" }, nil, cache, "s1"),
+}))
+""")
+        self.assertEqual(rows, [
+            {"id": "s1", "label": "one", "current": True, "name": "repo-wt", "branch": "feat/x ↑1 ↓2 ●"},
+            {"id": "s2", "label": "two", "current": False, "name": "repo", "branch": "main"},
+            {"id": "s3", "label": "three", "current": False, "name": "plain", "branch": "no git branch"},
+            {"id": "s4", "label": "four", "current": False, "name": "", "branch": ""},
+        ])
+
+    def test_sessions_lists_this_session_as_current(self):
+        me = json.loads(subprocess.run(["rex", "whoami", "--json"], capture_output=True, text=True, check=True).stdout)
+        rows = rex_lua(self, "rex_dock_sessions", 'print(rex.json.encode(require("spaces").sessions()))')
+        mine = [r for r in rows if r["id"] == me["session_id"]]
+        self.assertEqual(len(mine), 1, rows)
+        self.assertTrue(mine[0]["current"])
+        self.assertEqual(sum(1 for r in rows if r["current"]), 1)
+
+    def test_dock_ratio_targets_34_columns(self):
+        out = rex_lua(self, "rex_dock_ratio", """
+local s = require("spaces")
+print(rex.json.encode({ s.dock_ratio(200), s.dock_ratio(80), s.dock_ratio(400), s.dock_ratio(0) }))
+""")
+        self.assertEqual(out, [0.17, 0.4, 0.12, 0.4])

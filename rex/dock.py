@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rex dock (T17): a herdr-like left sidebar with Espacios and Agentes.
+"""Rex dock (T17): a herdr-like left sidebar with Espacios (open Rex sessions, T17b) and Agentes.
 
 Runs in a narrow Rex pane (`dock_toggle`, ctrl+a b). Python 3 stdlib only (curses). The data comes
 from the existing Lua modules through `rex do -e` (rex/spaces.lua, rex/agents.lua);
@@ -47,7 +47,7 @@ RECENT = 3
 
 PRELUDE = 'package.path = %s .. "/?.lua;" .. package.path\n'
 LUA = {
-    "spaces": 'print(rex.json.encode(require("spaces").list()))',
+    "spaces": 'print(rex.json.encode(require("spaces").sessions()))',
     "agents": 'print(rex.json.encode(require("agents").list()))',
 }
 
@@ -60,8 +60,9 @@ def as_list(value):
 
 
 def parse_spaces(text):
-    return [{"id": i["id"], "title": i.get("title", ""), "subtitle": i.get("subtitle", ""),
-             "main": i.get("icon") == "folder"} for i in as_list(json.loads(text))]
+    """spaces.sessions() rows: open Rex sessions with repo/worktree name and branch line (T17b)."""
+    return [{"id": i["id"], "label": i.get("label", ""), "current": bool(i.get("current")),
+             "name": i.get("name", ""), "branch": i.get("branch", "")} for i in as_list(json.loads(text))]
 
 
 def parse_agents(text):
@@ -119,8 +120,8 @@ def selectable(state, section):
 
 def action(section, item):
     """The argv Enter runs for an item."""
-    if section == "spaces":
-        return ["rex", "do", "space_open", "path=" + item["id"]]
+    if section == "spaces":  # spaces.select: show the session in the connected app
+        return ["rex", "do", "-e", PRELUDE % json.dumps(REX_DIR) + 'require("spaces").select(%s)' % json.dumps(item["id"])]
     return ["rex", "do", "agent_jump", "block=" + item["id"]]
 
 
@@ -203,25 +204,21 @@ def body_status(state, section, bg, width):
 
 
 def space_lines(state, width):
-    """[(lines, index)]: two lines per space, name then branch line, worktrees under their checkout
-    with connectors (01-quiet-list); the cursor row is the selection with the brand bar."""
+    """[(lines, index)]: one block per open session: label (current one marked "here"), then its
+    repo/worktree name when it differs from the label, then its branch ↑↓● line (01-quiet-list)."""
     out, focused = [], SECTIONS[state["focus"]] == "spaces"
     for i, s in enumerate(state["data"]["spaces"] or []):
         sel = focused and i == state["cursor"]["spaces"]
         on = lambda role: "sel" if sel else role
-        tree, title = "", s["title"]
-        if title[:2] in ("├─", "└─"):
-            tree, title = title[:2], title[3:]
         bar = ("▌" if sel else " ", on("brand"), False)
-        if tree:
-            line1 = [bar, (" " + tree + " ", on("connector"), False), (fit(title, width - 5), on("text"), False)]
-            line2 = [(" ", "text", False), (" │   " if tree == "├─" else "     ", on("connector"), False),
-                     (fit(s["subtitle"], width - 6), on("grey"), False)]
-        else:
-            line1 = [bar, (" ", "text", False), (fit(title, width - 2), on("text"), True)]
-            line2 = [(" ", "text", False), (" " + fit(s["subtitle"], width - 2), on("grey"), False)]
+        left, right = spread(s["label"], "here" if s["current"] else "", width - 2)
+        lines = [[bar, (" ", "text", False), (left, on("text"), True), (right, on("accent"), False)]]
+        if s["name"] and s["name"] != s["label"]:
+            lines.append([(" ", "text", False), (" " + fit(s["name"], width - 2), on("secondary"), False)])
+        if s["branch"]:
+            lines.append([(" ", "text", False), (" " + fit(s["branch"], width - 2), on("grey"), False)])
         bg = "sel" if sel else "surface"
-        out.append(([row(bg, *line1), row(bg, *line2)], i))
+        out.append(([row(bg, *l) for l in lines], i))
     return out
 
 

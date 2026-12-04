@@ -11,12 +11,12 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "rex"))
 import dock  # noqa: E402
 
-# What `rex do -e` prints for spaces.list() and agents.list() (rex/spaces.lua, rex/agents.lua items).
+# What `rex do -e` prints for spaces.sessions() and agents.list() (rex/spaces.lua, rex/agents.lua).
 SPACES_JSON = json.dumps([
-    {"id": "/dev/cortex", "title": "cortex", "subtitle": "main ↑1 ●", "icon": "folder"},
-    {"id": "/dev/cortex-a", "title": "├─ cortex-a", "subtitle": "feat/a", "icon": "branch"},
-    {"id": "/dev/cortex-b", "title": "└─ cortex-b", "subtitle": "detached", "icon": "branch"},
-    {"id": "/dev/infra", "title": "infra", "subtitle": "no git branch", "icon": "folder"},
+    {"id": "session:1", "label": "rex-dotfiles", "current": True, "name": "cortex-dotfiles-rex",
+     "branch": "feat/rex-dock ↑1 ●"},
+    {"id": "session:2", "label": "infra", "current": False, "name": "infra", "branch": "no git branch"},
+    {"id": "session:3", "label": "scratch", "current": False, "name": "", "branch": ""},
 ])
 AGENTS_JSON = json.dumps([
     {"id": "b1", "title": "claude · blocked", "subtitle": "approve?"},
@@ -36,11 +36,12 @@ def loaded():
 
 
 class ParseTest(unittest.TestCase):
-    def test_spaces_keep_lua_order_titles_and_kind(self):
+    def test_spaces_are_open_sessions_in_lua_order(self):
         spaces = dock.parse_spaces(SPACES_JSON)
-        self.assertEqual([s["id"] for s in spaces], ["/dev/cortex", "/dev/cortex-a", "/dev/cortex-b", "/dev/infra"])
-        self.assertEqual(spaces[0], {"id": "/dev/cortex", "title": "cortex", "subtitle": "main ↑1 ●", "main": True})
-        self.assertFalse(spaces[1]["main"])
+        self.assertEqual([s["id"] for s in spaces], ["session:1", "session:2", "session:3"])
+        self.assertEqual(spaces[0], {"id": "session:1", "label": "rex-dotfiles", "current": True,
+                                     "name": "cortex-dotfiles-rex", "branch": "feat/rex-dock ↑1 ●"})
+        self.assertFalse(spaces[1]["current"])
 
     def test_agents_split_app_and_state(self):
         agents = dock.parse_agents(AGENTS_JSON)
@@ -57,7 +58,7 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(argv[:3], ["rex", "do", "-e"])
         self.assertIn(json.dumps(dock.REX_DIR), argv[3])
         self.assertIn('require("agents").list()', argv[3])
-        self.assertIn('require("spaces").list()', dock.lua_command("rex", "spaces")[3])
+        self.assertIn('require("spaces").sessions()', dock.lua_command("rex", "spaces")[3])
 
     def test_fetch_reports_errors_instead_of_raising(self):
         data, err = dock.fetch("/nonexistent/rex", "agents")
@@ -71,20 +72,20 @@ class RenderTest(unittest.TestCase):
         self.assertEqual(len(lines), 30)
         self.assertEqual(lines[0], " RefactorIA")
         self.assertTrue(lines[1].startswith("▍ Espacios"))
-        self.assertTrue(lines[1].endswith("4"))
+        self.assertTrue(lines[1].endswith("3"))
         agents_at = next(i for i, l in enumerate(lines) if "Agentes" in l)
         self.assertGreater(agents_at, 1)
         self.assertTrue(lines[agents_at].endswith("1 needs you · 1 running"))
         self.assertFalse(any("GitHub" in l for l in lines))
         self.assertTrue(lines[-1].startswith(" ⏎ open"))
 
-    def test_spaces_two_lines_worktrees_under_checkout(self):
+    def test_spaces_are_sessions_with_repo_branch_and_current_marked(self):
         lines = dock.render(loaded(), 34, 30)
-        self.assertEqual(lines[2:10], [
-            "▌ cortex", "  main ↑1 ●",
-            "  ├─ cortex-a", "  │   feat/a",
-            "  └─ cortex-b", "      detached",
+        self.assertEqual([l.rstrip() for l in lines[2:8]], [
+            "▌ rex-dotfiles                here", "  cortex-dotfiles-rex",
+            "  feat/rex-dock ↑1 ●",
             "  infra", "  no git branch",
+            "  scratch",
         ])
 
     def test_agents_needs_you_then_running_then_recent_with_glyph_and_word(self):
@@ -101,7 +102,7 @@ class RenderTest(unittest.TestCase):
 
     def test_every_line_fits_the_width(self):
         state = loaded()
-        state["data"]["spaces"][0]["title"] = "a-very-long-repository-name-that-overflows"
+        state["data"]["spaces"][0]["label"] = "a-very-long-repository-name-that-overflows"
         for width in (20, 34):
             lines = dock.render(state, width, 30)
             self.assertTrue(all(len(l) <= width for l in lines), lines)
@@ -126,8 +127,8 @@ class RenderTest(unittest.TestCase):
 
     def test_many_spaces_scroll_to_keep_cursor_and_agents_visible(self):
         state = loaded()
-        state["data"]["spaces"] = [{"id": "/s%d" % i, "title": "space-%03d" % i, "subtitle": "main", "main": True}
-                                   for i in range(300)]
+        state["data"]["spaces"] = [{"id": "s%d" % i, "label": "space-%03d" % i, "current": False,
+                                    "name": "r", "branch": "main"} for i in range(300)]
         state["cursor"]["spaces"] = 250
         lines = dock.render(state, 34, 30)
         self.assertEqual(len(lines), 30)
@@ -137,7 +138,7 @@ class RenderTest(unittest.TestCase):
     def test_selection_row_uses_selection_colors(self):
         rows = dock.render_rows(loaded(), 34, 30)
         self.assertEqual(rows[2]["bg"], "sel")
-        self.assertEqual(rows[4]["bg"], "surface")
+        self.assertEqual(rows[5]["bg"], "surface")
 
 
 class KeysTest(unittest.TestCase):
@@ -147,9 +148,9 @@ class KeysTest(unittest.TestCase):
         self.assertEqual((state["cursor"]["spaces"], eff), (0, None))
         for _ in range(9):
             state, _ = dock.reduce(state, "j")
-        self.assertEqual(state["cursor"]["spaces"], 3)
-        state, _ = dock.reduce(state, "up")
         self.assertEqual(state["cursor"]["spaces"], 2)
+        state, _ = dock.reduce(state, "up")
+        self.assertEqual(state["cursor"]["spaces"], 1)
         state, _ = dock.reduce(state, "tab")
         self.assertEqual(state["focus"], 1)
         state, _ = dock.reduce(state, "down")
@@ -168,7 +169,9 @@ class KeysTest(unittest.TestCase):
         state = loaded()
         state, _ = dock.reduce(state, "j")
         _, eff = dock.reduce(state, "enter")
-        self.assertEqual(eff, ("run", ["rex", "do", "space_open", "path=/dev/cortex-a"]))
+        self.assertEqual(eff[0], "run")
+        self.assertEqual(eff[1][:3], ["rex", "do", "-e"])
+        self.assertIn('require("spaces").select("session:2")', eff[1][3])
         state, _ = dock.reduce(state, "tab")
         _, eff = dock.reduce(state, "enter")
         self.assertEqual(eff, ("run", ["rex", "do", "agent_jump", "block=b1"]))
@@ -180,7 +183,7 @@ class KeysTest(unittest.TestCase):
 
     def test_clamp_after_list_shrinks(self):
         state = loaded()
-        state["cursor"]["spaces"] = 3
+        state["cursor"]["spaces"] = 2
         state["data"]["spaces"] = state["data"]["spaces"][:1]
         self.assertEqual(dock.clamp(state)["cursor"]["spaces"], 0)
 

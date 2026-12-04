@@ -219,4 +219,59 @@ function M.open(dir, client_id)
   return { session_id = session_id, created = created, path = dir, label = label, selected = M.select(session_id, client_id) }
 end
 
+-- Dock (T17b): one row per open Rex session: id, label, current, and the repo/worktree name + branch
+-- line of its working dir. The branch comes from the status cache entry of the deepest cached path
+-- that contains dir (no git on this path); a dir with no cache entry is "no git branch", no dir is "".
+function M.session_row(session, dir, cache, current_id)
+  local row = { id = session.session_id, label = session.label or "", current = session.session_id == current_id, name = "", branch = "" }
+  if not dir then return row end
+  local best
+  for p in pairs(cache) do
+    if (dir == p or dir:sub(1, #p + 1) == p .. "/") and (not best or #p > #best) then best = p end
+  end
+  row.name = base(best or dir)
+  local c = best and cache[best]
+  row.branch = M.branch_line(c and { branch = c.branch ~= "detached" and c.branch or nil, ahead = c.ahead, behind = c.behind, dirty = c.dirty and 1 or 0 } or nil)
+  return row
+end
+
+-- The working dir of a session: its focused terminal block's pwd (OSC 7) or foreground process cwd,
+-- else the first placed terminal block's (dock panes skipped).
+local function session_dir(session_id)
+  local view = rex.session.view({ session_id = session_id }) or {}
+  local focused
+  for _, w in ipairs(view.windows or {}) do
+    if w.window_id == view.active_window_id then focused = w.focused_block_id end
+  end
+  local blocks = {}
+  for _, b in ipairs((rex.call("session.list_blocks", { session_id = session_id }) or {}).blocks or {}) do
+    if b.placement == "placed" and b.creator_name == "com.superlogical.terminal" and b.label ~= "dock" then
+      table.insert(blocks, b.block_id == focused and 1 or #blocks + 1, b.block_id)
+    end
+  end
+  local github = require("github")
+  for _, id in ipairs(blocks) do
+    local dir = github.block_dir(id)
+    if dir and dir ~= "" then return (dir:gsub("(.)/+$", "%1")) end
+  end
+end
+
+-- session_row for every open session, in session.list order; current = the caller's session.
+function M.sessions(cache_path)
+  local cache, current = M.read_cache(cache_path), (rex.session.view({}) or {}).session_id
+  local rows = {}
+  for _, s in ipairs((rex.call("session.list", {}) or {}).sessions or {}) do
+    rows[#rows + 1] = M.session_row(s, session_dir(s.session_id), cache, current)
+  end
+  return rows
+end
+
+-- Split ratio that gives the dock ~34 columns of a window window_cols wide, within [0.12, 0.4]
+-- (rounded to 2 decimals); unknown width (0/nil) gives 0.4.
+function M.dock_ratio(window_cols)
+  if not window_cols or window_cols <= 0 then return 0.4 end
+  local r = math.max(0.12, math.min(0.4, 34 / window_cols))
+  return math.floor(r * 100 + 0.5) / 100
+end
+
 return M

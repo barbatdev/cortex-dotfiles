@@ -234,7 +234,7 @@ rex.action({
 rex.bind("ctrl+a>g", "github_open")
 
 -- Dock (rex/dock.py, T17): herdr's left sidebar (brand / Espacios / Agentes) as a curses TUI in a
--- pane on the left of the window (22%), opened without taking focus; toggling again closes it. The
+-- pane on the left of the window (~34 columns, spaces.dock_ratio), opened without taking focus; toggling again closes it. The
 -- dock is the block labeled "dock"; dock.py is found next to the real path of this config file.
 local CONFIG_FILE = debug.getinfo(1, "S").source:gsub("^@", "")
 local function window_of(view, block_id)
@@ -272,9 +272,14 @@ rex.action({
     if not (real and real.ok) then error("cannot resolve " .. CONFIG_FILE, 0) end
     local dock = real.stdout:gsub("%s+$", ""):gsub("[^/]*$", "") .. "dock.py"
     local root = win.layers[1].layout
+    -- Window width in cells: a leaf block's columns over its share of the window width (rect[3]).
+    local leaf = root
+    while leaf.split do leaf = leaf.split.before end
+    local size = rex.block.call("com.superlogical.terminal", "size", { block_id = leaf.block_id })
+    local cols = type(size) == "table" and size.columns and leaf.rect and leaf.rect[3] > 0 and size.columns / leaf.rect[3] or nil
     local res, err = rex.session.new_split({
       anchor_id = root.split and root.split.split_id or root.block_id,
-      direction = "horizontal", side = "before", ratio = 0.22, focus = false,
+      direction = "horizontal", side = "before", ratio = spaces.dock_ratio(cols), focus = false,
       layout = rex.layout.block({ flavor = "com.superlogical.terminal.shell", label = "dock",
         options = { command = { "python3", dock } } }),
     })
