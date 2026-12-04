@@ -266,5 +266,104 @@ print(rex.json.encode({ layout = layout, err = err }))
         self.assertRegex(result.stdout, r"dev_layout\s+Open Dev Layout\s+agent\?.*path\?|dev_layout\s+Open Dev Layout\s+path\?.*agent\?")
 
 
+def chord(text, sep):
+    """Normalize one key chord ('cmd-shift-]' or 'shift+cmd+]') to (modifiers, key)."""
+    if text.endswith(sep + sep) or text == sep:
+        return frozenset(text[:-2].split(sep)) - {""}, sep
+    *mods, key = text.split(sep)
+    return frozenset(mods), key
+
+
+def key_seq(text, sep):
+    return tuple(chord(c, sep) for c in text.split(" "))
+
+
+@unittest.skipUnless(HAS_REX, "rex CLI not installed")
+class LiveHerdrKeysTest(unittest.TestCase):
+    """T9 (S7): every herdr global binding is bound in Rex or documented in init.lua."""
+
+    def test_every_herdr_binding_is_mapped_or_documented(self):
+        herdr = json.loads((ROOT / "herdr/desktop/keys.json").read_text())["global"]
+        result = subprocess.run(["rex", "keymap"], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        bound = set()
+        for line in result.stdout.splitlines():
+            key = re.split(r"\s{2,}", line)[0]
+            if key and not re.match(r"^\w+/", key):
+                bound.add(key_seq(key, "+"))
+        documented = set(re.findall(r"^--\s+(\S+(?: \S+)?) \(", (REX / "init.lua").read_text(), re.M))
+        missing = [k for k in herdr if key_seq(k, "-") not in bound
+                   and k not in documented]
+        self.assertEqual(missing, [])
+
+
+@unittest.skipUnless(HAS_REX, "rex CLI not installed")
+class LiveAgentNavTest(unittest.TestCase):
+    """T10 (S7): agent_next/agent_prev/agent_focus cycle agents.items() order."""
+
+    def test_step_and_nth_index_logic(self):
+        out = rex_lua(self, "rex_agent_step", """
+local a = require("agents")
+local ids = { "b1", "b2", "b3" }
+print(rex.json.encode({
+  next_mid = a.step(ids, "b2", 1), next_wrap = a.step(ids, "b3", 1),
+  prev_mid = a.step(ids, "b2", -1), prev_wrap = a.step(ids, "b1", -1),
+  next_unknown = a.step(ids, "zz", 1), prev_unknown = a.step(ids, "zz", -1),
+  empty = tostring(a.step({}, "b1", 1)),
+  nth1 = a.nth(ids, 1), nth3 = a.nth(ids, 3), nth4 = tostring(a.nth(ids, 4)),
+}))
+""")
+        self.assertEqual(out, {
+            "next_mid": "b3", "next_wrap": "b1", "prev_mid": "b1", "prev_wrap": "b3",
+            "next_unknown": "b1", "prev_unknown": "b3", "empty": "nil",
+            "nth1": "b1", "nth3": "b3", "nth4": "nil",
+        })
+
+    def test_agent_nav_bindings(self):
+        result = subprocess.run(["rex", "keymap"], capture_output=True, text=True)
+        rows = {tuple(re.split(r"\s{2,}", line)[:3]) for line in result.stdout.splitlines()}
+        self.assertIn(("ctrl+a alt+j", "agent_next", "-"), rows)
+        self.assertIn(("ctrl+a alt+k", "agent_prev", "-"), rows)
+        self.assertIn(("cmd+]", "agent_next", "-"), rows)
+        self.assertIn(("cmd+[", "agent_prev", "-"), rows)
+        self.assertIn(("ctrl+a ctrl+3", "agent_focus", '{"n":3}'), rows)
+
+    def reporter_window(self, state):
+        win = json.loads(subprocess.run(
+            ["rex", "window", "new", "--focus=false", "--json"], capture_output=True, text=True, check=True,
+        ).stdout)
+        window_id = win.get("window_id") or win["window"]["window_id"]
+        self.addCleanup(subprocess.run, ["rex", "window", "close", window_id], capture_output=True)
+        block_id = (win.get("block_ids") or win["window"]["block_ids"])[0]
+        reporter = ("python3 -c 'import time;open(\"/dev/tty\",\"w\").write(\"\\033]7501;"
+                    "state=%s:app=claude\\033\\\\\");time.sleep(30)'\n" % state)
+        subprocess.run(["rex", "block", "send", "-b", block_id, reporter], check=True, capture_output=True)
+        return window_id, block_id
+
+    def test_agent_next_moves_focus_between_agents(self):
+        w1, b1 = self.reporter_window("blocked")
+        w2, b2 = self.reporter_window("blocked")
+        ids = []
+        for _ in range(20):
+            time.sleep(0.5)
+            ids = [i["id"] for i in rex_lua(self, "rex_agents_list", 'print(rex.json.encode(require("agents").list()))\n')]
+            if b1 in ids and b2 in ids:
+                break
+        self.assertIn(b1, ids)
+        self.assertIn(b2, ids)
+        windows = {b1: w1, b2: w2}
+        first, second = (b1, b2) if ids.index(b1) < ids.index(b2) else (b2, b1)
+        subprocess.run(["rex", "do", "agent_jump", "block=" + first], check=True, capture_output=True)
+        result = subprocess.run(["rex", "do", "agent_next"], capture_output=True, text=True,
+                                env={**os.environ, "REX_BLOCK": first})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["block"], second)
+        focused = rex_lua(self, "rex_focused", """
+local v = rex.session.view({})
+print(rex.json.encode({ window = v.active_window_id or rex.json.null }))
+""")
+        self.assertEqual(focused["window"], windows[second])
+
+
 if __name__ == "__main__":
     unittest.main()

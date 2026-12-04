@@ -117,6 +117,8 @@ Modo **agents** (`ctrl+a a`, estilo Herdr): `h`/`j`/`k`/`l` mueven el foco entre
 
 Acción **Open Dev Layout** (`dev_layout`, `ctrl+a d` o paleta): abre una tab en un worktree con el agente a la izquierda (`agent=claude` por defecto, o `pi`) y una shell a la derecha, ambos en ese cwd. Sin interacción: `rex do dev_layout path=<dir> agent=pi`.
 
+Navegación de agentes (estilo Herdr, orden de `agent_jump`): `ctrl+a alt+j`/`cmd+]` siguiente (`agent_next`), `ctrl+a alt+k`/`cmd+[` anterior (`agent_prev`), `ctrl+a ctrl+1..9` agente N (`agent_focus n=N`); el resto de `herdr/desktop/keys.json` está mapeado o documentado en `rex/init.lua`.
+
 Eventos: `rex do rex/events.lua --all` queda escuchando y renombra cada pane con el nombre del repo/worktree git de su cwd (o el directorio) al recibir `terminal.pwd_changed` (OSC 7), y le agrega `✗ <código>` cuando el programa termina con error.
 
 Los launchers `g*` usan una instancia nueva de Ghostty, heredan la config base explícitamente antes del overlay visual y esperan hasta que esa instancia se cierre para poder limpiar su config temporal. Los launchers `h*` requieren ejecutarse desde una shell externa a Herdr; una invocación realmente anidada se rechaza para proteger el workspace activo.

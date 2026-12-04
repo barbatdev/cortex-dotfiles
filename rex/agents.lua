@@ -52,6 +52,27 @@ function M.list()
   return M.items(entries)
 end
 
+-- Next (delta=1) or previous (delta=-1) id after current, wrapping; an unknown
+-- current starts at the first (next) or last (previous) id. nil when ids is empty.
+function M.step(ids, current, delta)
+  local n = #ids
+  if n == 0 then return nil end
+  for i, id in ipairs(ids) do
+    if id == current then return ids[(i - 1 + delta) % n + 1] end
+  end
+  return delta > 0 and ids[1] or ids[n]
+end
+
+-- The n-th id (1-based), or nil.
+function M.nth(ids, n) return ids[n] end
+
+-- Block ids of the agents in M.list() order.
+function M.ids()
+  local ids = {}
+  for _, it in ipairs(M.list()) do ids[#ids + 1] = it.id end
+  return ids
+end
+
 -- Focus a block and make its window active.
 function M.focus(block_id)
   return rex.session.focus_block({ block_id = block_id })

@@ -14,6 +14,85 @@ rex.bind("ctrl+a>shift+\\", "pane.split", { direction = "right" })
 rex.bind("ctrl+a>-", "pane.split", { direction = "down" })
 rex.bind("ctrl+a>c", "client.tab.new")
 
+-- Herdr parity (herdr/desktop/keys.json "global")
+rex.bind("ctrl+a>v", "pane.split", { direction = "right" })
+rex.bind("ctrl+a>x", "pane.close")
+rex.bind("ctrl+a>z", "pane.zoom")
+rex.bind("ctrl+a>n", "client.tab.next")
+rex.bind("ctrl+a>p", "client.tab.previous")
+rex.bind("ctrl+a>shift+x", "client.tab.close")
+rex.bind("ctrl+a>shift+t", "client.tab.rename")
+rex.bind("f2", "client.tab.rename")
+rex.bind("ctrl+a>shift+n", "session.new")
+rex.bind("ctrl+a>shift+w", "session.rename")
+rex.bind("shift+f2", "session.rename")
+rex.bind("ctrl+a>shift+d", "session.close")
+rex.bind("ctrl+a>b", "client.sidebar.toggle")
+rex.bind("cmd+b", "client.sidebar.toggle")
+rex.bind("ctrl+a>s", "client.settings")
+rex.bind("ctrl+a>q", "client.visibility.toggle")
+rex.bind("ctrl+a>shift+/", "client.palette.toggle")
+for i = 1, 9 do
+  rex.bind("ctrl+a>" .. i, "client.tab.goto", { index = i })
+end
+
+-- Herdr bindings provided by Rex/macOS defaults (not rebound; Rex meaning noted when it differs):
+--   cmd-q (app.quit): macOS Quit
+--   cmd-h (app.hide): macOS Hide
+--   cmd-alt-h (app.hide_others): macOS Hide Others
+--   cmd-t (tab.new): client.tab.new
+--   cmd-w (tab.close): Rex closes the pane; alt+cmd+w closes the tab
+--   ctrl-tab (tab.next): client.tab.next
+--   ctrl-shift-tab (tab.prev): client.tab.previous
+--   cmd-shift-] (tab.next): client.tab.next
+--   cmd-shift-[ (tab.prev): client.tab.previous
+--   cmd-alt-] (space.next): Rex navigate forward; ctrl+a shift+n etc. cover sessions
+--   cmd-alt-[ (space.prev): Rex navigate back
+--   cmd-n (space.new): session.new
+--   cmd-p (mod.open:picker): Rex Go to Anything; worktree picker is ctrl+a w
+--   cmd-shift-p (app.palette): client.palette.toggle
+--   cmd-, (app.settings): client.settings
+--   cmd-d (pane.split:right): pane.split.right
+--   cmd-shift-d (pane.split:down): pane.split.down
+--   cmd-shift-w (pane.close): Rex closes the window; pane close is cmd+w
+--   cmd-shift-enter (pane.zoom): pane.zoom
+--   cmd-alt-left (pane.go:left): pane.focus.left
+--   cmd-alt-right (pane.go:right): pane.focus.right
+--   cmd-alt-up (pane.go:up): pane.focus.up
+--   cmd-alt-down (pane.go:down): pane.focus.down
+--   cmd-alt-shift-left (pane.swap:left): pane.move.left
+--   cmd-alt-shift-right (pane.swap:right): pane.move.right
+--   cmd-alt-shift-up (pane.swap:up): pane.move.up
+--   cmd-alt-shift-down (pane.swap:down): pane.move.down
+--   cmd-/ (app.help): Rex toggles the sidebar
+--   cmd-shift-/ (app.help): macOS Help menu
+--   cmd-= (app.zoom_in): client.font.increase
+--   cmd-+ (app.zoom_in): client.font.increase
+--   cmd-- (app.zoom_out): client.font.decrease
+--   cmd-0 (app.zoom_reset): client.font.reset
+--   cmd-1 (tab.select:1): client.tab.goto (cmd-1..9)
+--   cmd-2 (tab.select:2): client.tab.goto
+--   cmd-3 (tab.select:3): client.tab.goto
+--   cmd-4 (tab.select:4): client.tab.goto
+--   cmd-5 (tab.select:5): client.tab.goto
+--   cmd-6 (tab.select:6): client.tab.goto
+--   cmd-7 (tab.select:7): client.tab.goto
+--   cmd-8 (tab.select:8): client.tab.goto
+--   cmd-9 (tab.select:9): client.tab.goto
+--
+-- Herdr bindings without a Rex equivalent:
+--   ctrl-a g (refactoria-tabs.github): GitHub picker pending (T13)
+--   cmd-shift-l (layout.switch): no layout presets action
+--   ctrl-1 (space.select:1): session.select needs a session_id (ctrl-1..9)
+--   ctrl-2 (space.select:2): idem
+--   ctrl-3 (space.select:3): idem
+--   ctrl-4 (space.select:4): idem
+--   ctrl-5 (space.select:5): idem
+--   ctrl-6 (space.select:6): idem
+--   ctrl-7 (space.select:7): idem
+--   ctrl-8 (space.select:8): idem
+--   ctrl-9 (space.select:9): idem
+
 -- Pane focus
 rex.bind("ctrl+a>h", "pane.focus", { direction = "left" })
 rex.bind("ctrl+a>j", "pane.focus", { direction = "down" })
@@ -122,3 +201,38 @@ rex.action({
   end,
 })
 rex.bind("ctrl+a>d", "dev_layout")
+
+-- Agent navigation (herdr agent.next/prev, refactoria-spaces.agent-N) in agents.list()
+-- order, relative to the focused block. cmd+]/cmd+[ replace Rex's pane.focus_next/previous.
+local function focus_agent(block)
+  if not block then return { focused = false, reason = "no agents" } end
+  local _, err = agents.focus(block)
+  if err then error(err, 0) end
+  return { focused = true, block = block }
+end
+for name, delta in pairs({ agent_next = 1, agent_prev = -1 }) do
+  rex.action({
+    name = name,
+    title = delta > 0 and "Next Agent" or "Previous Agent",
+    description = "Focus the " .. (delta > 0 and "next" or "previous") .. " pane whose agent reports status",
+    category = "Agents",
+    keywords = "agent cycle program status claude pi",
+    run = function(ctx) return focus_agent(agents.step(agents.ids(), ctx.block_id, delta)) end,
+  })
+end
+rex.action({
+  name = "agent_focus",
+  title = "Focus Agent N",
+  description = "Focus the n-th pane whose agent reports status (blocked first)",
+  category = "Agents",
+  keywords = "agent number program status claude pi",
+  args = { n = "integer" },
+  run = function(ctx, args) return focus_agent(agents.nth(agents.ids(), args.n)) end,
+})
+rex.bind("ctrl+a>alt+j", "agent_next")
+rex.bind("ctrl+a>alt+k", "agent_prev")
+rex.bind("cmd+]", "agent_next")
+rex.bind("cmd+[", "agent_prev")
+for i = 1, 9 do
+  rex.bind("ctrl+a>ctrl+" .. i, "agent_focus", { n = i })
+end
