@@ -290,7 +290,7 @@ local function pin_sides(session_id, window_id, cols)
       local child = s[side]
       local target = SIDE_WIDTH[labels[child.block_id or ""] or ""]
       if s.direction == "horizontal" and child.block_id and target and node.rect then
-        local share = math.max(0.05, math.min(0.95, target / (node.rect[3] * cols)))
+        local share = math.min(0.95, spaces.dock_ratio(cols, target) / node.rect[3])
         local other = side == "before" and edge(s.after, true) or edge(s.before, false)
         rex.call("session.resize_pane", {
           session_id = session_id, direction = "horizontal",
