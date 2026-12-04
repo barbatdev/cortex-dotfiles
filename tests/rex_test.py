@@ -365,5 +365,122 @@ print(rex.json.encode({ window = v.active_window_id or rex.json.null }))
         self.assertEqual(focused["window"], windows[second])
 
 
+@unittest.skipUnless(HAS_REX, "rex CLI not installed")
+class LiveTabNamesTest(unittest.TestCase):
+    """T11 (S7): windows auto-named "Program · context" (herdr refactoria-tabs naming.js)."""
+
+    def test_naming_rules_ported_from_herdr(self):
+        out = rex_lua(self, "rex_tabs_lib", r"""
+local t = require("tabs_lib")
+local shell = { key = "zsh", name = "zsh", shell = true }
+local function pane(extra)
+  local p = { app = "pi", title = "", cwd = "/w/x", space = "cortex-dotfiles", focused = true }
+  for k, v in pairs(extra or {}) do p[k] = v end
+  return p
+end
+local function win(id, label, panes) return { id = id, label = label, panes = panes } end
+local function names(plan) local o = {} for _, r in ipairs(plan.renames) do o[#o + 1] = r.id .. "=" .. r.name end return o end
+local r = {}
+r.prog = { t.program_label{ app = "gentle-shell" }, t.program_label{ app = "pi" }, t.program_label{ app = "claude-code" },
+  t.program_label{ app = "codex" }, t.program_label{ app = "opencode" }, t.program_label{ program = { key = "claude", name = "claude" } },
+  t.program_label{ program = shell }, t.program_label{ program = { key = "htop", name = "htop" } }, t.program_label{} }
+r.pi = { t.context_label{ program = "Pi", title = "π - refactor auth", space = "cortex" },
+  t.context_label{ program = "Pi", title = "gentle-shell", space = "cortex" } }
+r.other = { t.context_label{ program = "Claude", title = "✳ Fix login", space = "app" },
+  t.context_label{ program = "Claude", title = "~/dev/app", space = "refactoria" },
+  t.context_label{ program = "Claude", title = "Claude", space = "refactoria" },
+  t.context_label{ program = "Claude", title = "me@host: x", space = "refactoria" },
+  t.context_label{ program = "zsh", shell = true, cwd = "/Users/me/dev/infra/", space = "x" },
+  t.context_label{ program = "zsh", shell = true, space = "home" } }
+r.name = { t.tab_name{ app = "pi", title = "π - T19 split", space = "s" },
+  t.tab_name{ program = shell, cwd = "/w/infra", space = "s" },
+  t.tab_name{ app = "claude-code", title = "", space = "refactoria" },
+  t.tab_name{ app = "pi", title = "π - " .. string.rep("a", 50), space = "s" },
+  t.truncate("a\7b\nc"), t.truncate("ñandú…xyz", 4) }
+local W = "window:0000-89abcdef"
+r.should = { t.should_rename{ window = { id = W, label = "Window 89abcdef" }, computed = "Pi · x" },
+  t.should_rename{ window = { id = W, label = "" }, computed = "Pi · x" },
+  t.should_rename{ window = { id = W, label = "π - x" }, computed = "Pi · x", title = "π - x" },
+  t.should_rename{ window = { id = W, label = "Pi · old" }, computed = "Pi · x", last = "Pi · old" },
+  t.should_rename{ window = { id = W, label = "my work" }, computed = "Pi · x", last = "Pi · old", title = "π - x" },
+  t.should_rename{ window = { id = W, label = "Pi · x" }, computed = "Pi · x", last = "Pi · x" },
+  t.should_rename{ window = { id = W, label = "Window 89abcdef" }, computed = "" } }
+local p1 = t.plan_renames{ windows = { win("w1", "", { pane() }) }, last = {} }
+r.plan_first = { names(p1), p1.last.w1 }
+local last = { w1 = "Pi · old task", w2 = "Pi · old task" }
+local p2 = t.plan_renames{ windows = { win("w1", "my scratch", { pane() }), win("w2", "Pi · old task", { pane() }) }, last = last }
+r.plan_person = { names(p2), p2.last.w1 }
+local p3 = t.plan_renames{ windows = { win("w1", "", { setmetatable({ focused = true }, { __index = function() error("boom") end }) }), win("w2", "", { pane() }) }, last = {} }
+r.plan_throw = names(p3)
+local p4 = t.plan_renames{ windows = { win("w1", "", { pane{ app = false, program = shell, focused = true }, pane{ app = "claude-code", focused = false, title = "✳ Lead" } }) }, last = {} }
+r.plan_lead = names(p4)
+local p5 = t.plan_renames{ windows = { win("w1", "", {}), win("gone", "", { pane() }) }, last = { closed = "Pi · x" }, live = { w1 = true, gone = true } }
+r.plan_forget = { p5.last.closed == nil }
+local two = function(a, b) return { win("w1", "", { pane(a) }), win("w2", "", { pane(b) }) } end
+r.dup_name = names(t.plan_renames{ windows = two({ name = "api" }, { name = "web" }), last = {} })
+r.dup_branch = names(t.plan_renames{ windows = two({ branch = "main" }, { branch = "feat/x" }), last = {} })
+r.dup_num = names(t.plan_renames{ windows = { win("w1", "", { pane{ branch = "main" } }), win("w2", "", { pane{ branch = "main" } }), win("w3", "", { pane() }) }, last = {} })
+local first = t.plan_renames{ windows = two(), last = {} }
+local again = t.plan_renames{ windows = { win("w1", first.renames[1].name, { pane() }), win("w2", first.renames[2].name, { pane() }) }, last = first.last }
+r.dup_stable = { #again.renames, first.last.w2 }
+r.dup_person = names(t.plan_renames{ windows = { win("w1", "my scratch", { pane() }), win("w2", "", { pane() }) }, last = {} })
+local long = t.plan_renames{ windows = two({ title = "π - " .. string.rep("a", 60) }, { title = "π - " .. string.rep("a", 60) }), last = {} }
+r.dup_long = long.renames[2].name
+print(rex.json.encode(r))
+""")
+        self.assertEqual(out["prog"], ["Pi", "Pi", "Claude", "Codex", "Opencode", "Claude", "zsh", "Htop", "Terminal"])
+        self.assertEqual(out["pi"], ["refactor auth", "cortex"])
+        self.assertEqual(out["other"], ["Fix login", "refactoria", "refactoria", "refactoria", "infra", "home"])
+        self.assertEqual(out["name"], ["Pi · T19 split", "zsh · infra", "Claude · refactoria", "Pi · " + "a" * 31 + "…", "a b c", "ñan…"])
+        self.assertEqual(out["should"], [True, True, True, True, False, False, False])
+        self.assertEqual(out["plan_first"], [["w1=Pi · cortex-dotfiles"], "Pi · cortex-dotfiles"])
+        self.assertEqual(out["plan_person"], [["w2=Pi · cortex-dotfiles"], "Pi · old task"])
+        self.assertEqual(out["plan_throw"], ["w2=Pi · cortex-dotfiles"])
+        self.assertEqual(out["plan_lead"], ["w1=Claude · Lead"])
+        self.assertEqual(out["plan_forget"], [True])
+        self.assertEqual(out["dup_name"], ["w1=Pi · cortex-dotfiles · api", "w2=Pi · cortex-dotfiles · web"])
+        self.assertEqual(out["dup_branch"], ["w1=Pi · cortex-dotfiles · main", "w2=Pi · cortex-dotfiles · feat/x"])
+        self.assertEqual(out["dup_num"], ["w1=Pi · cortex-dotfiles", "w2=Pi · cortex-dotfiles · 2", "w3=Pi · cortex-dotfiles · 3"])
+        self.assertEqual(out["dup_stable"], [0, "Pi · cortex-dotfiles · 2"])
+        self.assertEqual(out["dup_person"], ["w2=Pi · cortex-dotfiles"])
+        self.assertTrue(out["dup_long"].endswith(" · 2"), out["dup_long"])
+        self.assertLessEqual(len(out["dup_long"]), 48)
+
+    def test_events_script_names_windows_and_keeps_user_labels(self):
+        scratch = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, scratch, True)
+        repo = scratch / "tabs-repo"
+        repo.mkdir()
+        subprocess.run(["git", "init", "-q", str(repo)], check=True)
+        session = json.loads(subprocess.run(
+            ["rex", "session", "new", "rex-tabs-test", "--cwd", str(repo), "--json", "--", "sleep", "30"],
+            capture_output=True, text=True, check=True,
+        ).stdout)
+        sid = session.get("session_id") or session["session"]["session_id"]
+        self.addCleanup(subprocess.run, ["rex", "session", "kill", sid], capture_output=True)
+        mine = json.loads(subprocess.run(
+            ["rex", "window", "new", "-s", sid, "--focus=false", "--cwd", str(repo), "--json"],
+            capture_output=True, text=True, check=True,
+        ).stdout)
+        mine_id = mine.get("window_id") or mine["window"]["window_id"]
+        subprocess.run(["rex", "window", "rename", "-s", sid, mine_id, "my scratch"], check=True, capture_output=True)
+        watcher = subprocess.Popen(
+            ["rex", "do", "-s", sid, str(REX / "events.lua"), "--for", "20s"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        self.addCleanup(watcher.wait, 5)
+        self.addCleanup(watcher.terminate)
+        labels = {}
+        for _ in range(30):
+            time.sleep(0.5)
+            view = json.loads(subprocess.run(["rex", "window", "ls", "-s", sid, "--json"],
+                                             capture_output=True, text=True, check=True).stdout)
+            labels = {w["window_id"]: w["label"] for w in view["windows"]}
+            if "Sleep · tabs-repo" in labels.values():
+                break
+        self.assertIn("Sleep · tabs-repo", labels.values())
+        self.assertEqual(labels[mine_id], "my scratch")
+
+
 if __name__ == "__main__":
     unittest.main()
