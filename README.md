@@ -111,6 +111,12 @@ Cada archivo que cambia queda con backup `*.bak-profiles-<fecha>`. Correrlo dos 
 
 Acción **Open Worktree** (`worktree_open`, `ctrl+a w` o paleta): lista los worktrees git bajo `~/dev` (`rex/worktrees.lua`) y abre una tab en el elegido. Sin interacción: `rex do worktree_open path=<dir>`.
 
+Acción **Jump to Agent** (`agent_jump`, `b` en el modo `agents` o paleta): lista los panes de la sesión que reportan `program_status` (blocked primero, luego working y done; `rex/agents.lua`) y enfoca el elegido. Sin interacción: `rex do agent_jump block=<id>`.
+
+Modo **agents** (`ctrl+a a`, estilo Herdr): `h`/`j`/`k`/`l` mueven el foco entre panes, `b` corre `agent_jump`, `w` corre `worktree_open`; `escape`/`enter` salen.
+
+Acción **Open Dev Layout** (`dev_layout`, `ctrl+a d` o paleta): abre una tab en un worktree con el agente a la izquierda (`agent=claude` por defecto, o `pi`) y una shell a la derecha, ambos en ese cwd. Sin interacción: `rex do dev_layout path=<dir> agent=pi`.
+
 Eventos: `rex do rex/events.lua --all` queda escuchando y renombra cada pane con el nombre del repo/worktree git de su cwd (o el directorio) al recibir `terminal.pwd_changed` (OSC 7), y le agrega `✗ <código>` cuando el programa termina con error.
 
 Los launchers `g*` usan una instancia nueva de Ghostty, heredan la config base explícitamente antes del overlay visual y esperan hasta que esa instancia se cierre para poder limpiar su config temporal. Los launchers `h*` requieren ejecutarse desde una shell externa a Herdr; una invocación realmente anidada se rechaza para proteger el workspace activo.
