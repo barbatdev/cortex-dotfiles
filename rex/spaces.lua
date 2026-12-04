@@ -89,7 +89,8 @@ end
 function M.write_cache(data, path)
   path = path or M.cache_path()
   rex.exec({ "mkdir", "-p", (path:match("^(.*)/[^/]*$")) }, { timeout = 2 })
-  local tmp = path .. ".tmp"
+  -- Unique per write: the events script and the palette action write from different processes.
+  local tmp = ("%s.%d-%s-%d.tmp"):format(path, os.time(), tostring({}):match("%x+$") or "", math.random(1, 1e9))
   local f, err = io.open(tmp, "w")
   if not f then return nil, err end
   f:write(rex.json.encode(data))
@@ -99,40 +100,63 @@ end
 
 -- One worktree's cache entry from `git status`, or nil when git cannot answer (folder gone, timeout).
 function M.status(path)
-  local r = rex.exec({ "git", "-C", path, "--no-optional-locks", "status", "--porcelain=v2", "--branch" }, { timeout = 3 })
+  local r = rex.exec({ "git", "-C", path, "-c", "core.fsmonitor=false", "--no-optional-locks", "status", "--porcelain=v2", "--branch" }, { timeout = 3 })
   if not (r and r.ok) then return nil end
   local g = M.parse_status(r.stdout)
   return { branch = g.branch or "detached", ahead = g.ahead, behind = g.behind, dirty = g.dirty > 0, at = os.time() }
 end
 
--- Refresh the entries of paths, keeping the rest of the cache.
+-- Refresh the entries of paths, keeping the rest of the cache: statuses first, then merged into the
+-- cache as it is on disk right before writing (other processes write it too).
 function M.refresh(paths, cache_path)
+  local fresh = {}
+  for _, p in ipairs(paths) do fresh[p] = M.status(p) or false end
   local cache = M.read_cache(cache_path)
-  for _, p in ipairs(paths) do cache[p] = M.status(p) end
+  for p, s in pairs(fresh) do cache[p] = s or nil end
+  return M.write_cache(cache, cache_path)
+end
+
+-- Drop cache entries of worktrees not in list (gone), merged into the latest cache on disk.
+local function prune(list, cache_path)
+  local keep, cache = {}, M.read_cache(cache_path)
+  for _, w in ipairs(list) do keep[w.path] = true end
+  for p in pairs(cache) do if not keep[p] then cache[p] = nil end end
   return M.write_cache(cache, cache_path)
 end
 
 -- Rebuild the whole cache from every worktree under root (drops worktrees that are gone).
 function M.refresh_all(root, cache_path)
-  local cache = {}
-  for _, w in ipairs(worktrees.scan(root)) do cache[w.path] = M.status(w.path) end
-  return M.write_cache(cache, cache_path)
+  local list, paths = worktrees.scan(root), {}
+  for _, w in ipairs(list) do paths[#paths + 1] = w.path end
+  M.refresh(paths, cache_path)
+  return prune(list, cache_path)
 end
 
 -- refresh_all for long-running scripts: 10 worktrees per tick so event handlers (and termination)
--- are not blocked for the ~7 s a full pass takes; one run at a time.
+-- are not blocked for the ~7 s a full pass takes; one run at a time. Each tick merges its entries
+-- into the cache on disk (so entries other writers refreshed meanwhile survive) and a failing tick
+-- ends the run instead of leaving it marked as running.
 local batching = false
 function M.refresh_all_batched(root, cache_path)
   if batching then return end
   batching = true
-  local list, cache, i = worktrees.scan(root), {}, 0
+  local ok, list = pcall(worktrees.scan, root)
+  if not ok then batching = false; error(list, 0) end
+  local i = 0
   local function step()
+    local batch = {}
     for _ = 1, 10 do
       i = i + 1
-      if i > #list then batching = false; pcall(M.write_cache, cache, cache_path); return end
-      cache[list[i].path] = M.status(list[i].path)
+      if i > #list then break end
+      batch[#batch + 1] = list[i].path
     end
-    rex.after(0.05, step)
+    local done = i > #list
+    local ok2, err = pcall(function()
+      M.refresh(batch, cache_path)
+      if done then prune(list, cache_path) end
+    end)
+    if not ok2 or done then batching = false; return ok2 or error(err, 0) end
+    rex.after(0.05, function() pcall(step) end)
   end
   step()
 end

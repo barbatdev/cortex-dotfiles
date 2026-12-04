@@ -12,7 +12,7 @@ local names = {} -- block_id -> last label base name
 
 -- repo_name returns the git toplevel's name for path, or path's basename.
 local function repo_name(path)
-  local r = rex.exec({ "git", "-C", path, "rev-parse", "--show-toplevel" }, { timeout = 2 })
+  local r = rex.exec({ "git", "-C", path, "-c", "core.fsmonitor=false", "rev-parse", "--show-toplevel" }, { timeout = 2 })
   if r and r.code == 0 and r.stdout and r.stdout ~= "" then
     return lib.basename((r.stdout:gsub("%s+$", "")))
   end
@@ -53,7 +53,7 @@ local function pane(b, focused)
     title = (rex.block.call(TERMINAL, "title", id) or {}).title,
   }
   if cwd then
-    local r = rex.exec({ "git", "-C", cwd, "rev-parse", "--show-toplevel", "--abbrev-ref", "HEAD" }, { timeout = 2 })
+    local r = rex.exec({ "git", "-C", cwd, "-c", "core.fsmonitor=false", "rev-parse", "--show-toplevel", "--abbrev-ref", "HEAD" }, { timeout = 2 })
     local top, branch = (r and r.code == 0 and r.stdout or ""):match("^([^\n]+)\n([^\n]+)")
     p.space, p.branch = lib.basename(top or cwd), branch
   end
@@ -101,7 +101,7 @@ if rex.session_id then name_windows(rex.session_id) end
 local spaces = require("spaces")
 local wt_pending = {}
 rex.on("terminal.pwd_changed", function(_, ev)
-  local r = rex.exec({ "git", "-C", lib.url_to_path(ev.pwd), "rev-parse", "--show-toplevel" }, { timeout = 2 })
+  local r = rex.exec({ "git", "-C", lib.url_to_path(ev.pwd), "-c", "core.fsmonitor=false", "rev-parse", "--show-toplevel" }, { timeout = 2 })
   local top = r and r.code == 0 and (r.stdout or ""):gsub("%s+$", "") or ""
   if top == "" then return end
   if wt_pending[top] then wt_pending[top]:cancel() end

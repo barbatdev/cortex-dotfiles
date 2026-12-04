@@ -280,10 +280,10 @@ end
 
 -- The git toplevel of dir and its GitHub owner/name (nil when origin is not on GitHub).
 function M.repo_of(dir)
-  local top = rex.exec({ "git", "-C", dir, "rev-parse", "--show-toplevel" }, { timeout = 5 })
+  local top = rex.exec({ "git", "-C", dir, "-c", "core.fsmonitor=false", "rev-parse", "--show-toplevel" }, { timeout = 5 })
   if not top or not top.ok then return nil, nil, "not a git repository: " .. dir end
   local root = top.stdout:gsub("%s+$", "")
-  local o = rex.exec({ "git", "-C", root, "remote", "get-url", "origin" }, { timeout = 5 })
+  local o = rex.exec({ "git", "-C", root, "-c", "core.fsmonitor=false", "remote", "get-url", "origin" }, { timeout = 5 })
   return root, o and o.ok and M.slug(o.stdout) or nil
 end
 
@@ -330,15 +330,20 @@ function M.open_url(url)
   return true
 end
 
--- Check PR number out into a sibling worktree <root>-pr-<n> (reused when it exists); returns its path.
+-- Check PR number out into a sibling worktree <root>-pr-<n>; returns its path. An existing one is
+-- reused but checked out again (it may be on another commit); a new one is removed if gh fails.
 function M.checkout_pr(root, number)
   local path = root .. "-pr-" .. number
   local exists = rex.exec({ "test", "-d", path }, { timeout = 5 })
-  if not (exists and exists.ok) then
-    local add = rex.exec({ "git", "-C", root, "worktree", "add", "--detach", path }, { timeout = 30 })
+  local created = not (exists and exists.ok)
+  if created then
+    local add = rex.exec({ "git", "-C", root, "-c", "core.fsmonitor=false", "worktree", "add", "--detach", path }, { timeout = 30 })
     if not add or not add.ok then return nil, why(add) end
-    local co = rex.exec({ "gh", "pr", "checkout", tostring(number) }, { cwd = path, timeout = 60 })
-    if not co or not co.ok then return nil, why(co) end
+  end
+  local co = rex.exec({ "gh", "pr", "checkout", tostring(number) }, { cwd = path, timeout = 60 })
+  if not co or not co.ok then
+    if created then rex.exec({ "git", "-C", root, "-c", "core.fsmonitor=false", "worktree", "remove", "--force", path }, { timeout = 30 }) end
+    return nil, why(co)
   end
   return path
 end

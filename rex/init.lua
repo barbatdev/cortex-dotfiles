@@ -163,7 +163,8 @@ rex.action({
 })
 rex.bind("ctrl+a>shift+s", "space_open")
 
--- Rebuild the space picker's status cache now (rex/events.lua also refreshes it every 120 s).
+-- Rebuild the space picker's status cache in the background (batched, ~7 s; rex/events.lua also
+-- refreshes it every 120 s). Returns at once.
 rex.action({
   name = "spaces_refresh",
   title = "Refresh Spaces",
@@ -171,9 +172,13 @@ rex.action({
   category = "Worktrees",
   keywords = "space refresh git status cache",
   run = function()
-    local ok, err = spaces.refresh_all()
-    if not ok then error(err, 0) end
-    return { refreshed = true, cache = spaces.cache_path() }
+    -- Actions have no timers (rex.after) and children of rex.exec.start die with the caller, so the
+    -- refresh runs in a detached `rex do` with this config's module path. `rex` is not on the
+    -- server's PATH, but it is the parent ($PPID) of the sh it runs.
+    local code = ("package.path = %q; require('spaces').refresh_all_batched()"):format(package.path)
+    local r, err = rex.exec({ "sh", "-c", 'nohup "$(ps -o comm= -p $PPID)" "$@" >/dev/null 2>&1 &', "sh", "do", "-e", code }, { timeout = 5 })
+    if not r then error(err, 0) end
+    return { started = true, cache = spaces.cache_path() }
   end,
 })
 

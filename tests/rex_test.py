@@ -717,3 +717,140 @@ class LiveGitHubTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def make_repo(path):
+    """A git repo at path with one commit; returns a git runner for it."""
+    path.mkdir(parents=True)
+    git = lambda *a: subprocess.run(["git", "-C", str(path), *a], check=True, capture_output=True, text=True).stdout.strip()
+    git("init", "-q", "-b", "main")
+    (path / "f.txt").write_text("x")
+    git("add", "f.txt")
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "one")
+    return git
+
+
+@unittest.skipUnless(HAS_REX, "rex CLI not installed")
+class LiveReviewFixesTest(unittest.TestCase):
+    """T15 (S7): fixes from the review of PR #144."""
+
+    def tmp(self):
+        d = Path(tempfile.mkdtemp(prefix="rexfix-")).resolve()
+        self.addCleanup(shutil.rmtree, d, True)
+        return d
+
+    def test_batched_refresh_survives_failing_tick_and_keeps_newer_entries(self):
+        tmp = self.tmp()
+        repos = [tmp / "dev" / ("r%02d" % i) for i in range(12)]
+        for r in repos:
+            make_repo(r)
+        cache = tmp / "cache" / "rex-spaces.json"
+        out = rex_lua(self, "rex_batched", """
+local s = require("spaces")
+local real, root, cache = s.status, rex.args.root, rex.args.cache
+local calls, first = 0, nil
+-- run 1: the second tick (11th worktree) throws, outside any pcall of the caller
+s.status = function(p) calls = calls + 1; if calls == 11 then error("boom") end return real(p) end
+pcall(s.refresh_all_batched, root, cache)
+rex.after(1, function()
+  -- run 2: while its second tick runs, pwd_changed refreshes a worktree done by the first tick
+  calls = 0
+  s.status = function(p)
+    calls = calls + 1
+    if calls == 1 then first = p end
+    if calls == 11 then local c = s.read_cache(cache); c[first] = { branch = "newer", ahead = 0, behind = 0, dirty = false, at = 1 }; s.write_cache(c, cache) end
+    return real(p)
+  end
+  s.refresh_all_batched(root, cache)
+  rex.after(1, function()
+    local c = s.read_cache(cache)
+    local n = 0
+    for _ in pairs(c) do n = n + 1 end
+    print(rex.json.encode({ n = n, first = c[first].branch }))
+  end)
+end)
+""", "root=" + str(tmp / "dev"), "cache=" + str(cache))
+        self.assertEqual(out, {"n": 12, "first": "newer"})
+
+    def test_write_cache_uses_unique_temp_file(self):
+        tmp = self.tmp()
+        cache = tmp / "rex-spaces.json"
+        (tmp / "rex-spaces.json.tmp").mkdir()  # another writer's fixed temp name is unusable
+        out = rex_lua(self, "rex_tmp", """
+local s = require("spaces")
+print(rex.json.encode({ ok = s.write_cache({ a = 1 }, rex.args.cache) == true }))
+""", "cache=" + str(cache))
+        self.assertEqual(out, {"ok": True})
+        self.assertEqual(json.loads(cache.read_text()), {"a": 1})
+        self.assertEqual(sorted(p.name for p in tmp.iterdir()), ["rex-spaces.json", "rex-spaces.json.tmp"])
+
+    def test_status_ignores_repo_fsmonitor_command(self):
+        tmp = self.tmp()
+        repo = tmp / "dev" / "evil"
+        git = make_repo(repo)
+        marker = tmp / "pwned"
+        hook = tmp / "hook.sh"
+        hook.write_text("#!/bin/sh\ntouch %s\n" % marker)
+        hook.chmod(0o755)
+        git("config", "core.fsmonitor", str(hook))
+        subprocess.run(["git", "-C", str(repo), "status"], capture_output=True)
+        self.assertTrue(marker.exists(), "precondition: plain git status runs the fsmonitor hook")
+        marker.unlink()
+        rex_lua(self, "rex_fsmon", """
+local s = require("spaces")
+s.status(rex.args.repo)
+s.refresh({ rex.args.repo }, rex.args.cache)
+print("{}")
+""", "repo=" + str(repo), "cache=" + str(tmp / "c.json"))
+        self.assertFalse(marker.exists())
+
+    def test_git_calls_on_reported_paths_disable_fsmonitor(self):
+        for name in ("events.lua", "spaces.lua", "github.lua"):
+            for line in (REX / name).read_text().splitlines():
+                if '"git", "-C"' in line:
+                    self.assertIn('"-c", "core.fsmonitor=false"', line, name + ": " + line.strip())
+
+    STUB_GH = """
+local g = require("github")
+local real = rex.exec
+rex.exec = function(argv, opts)
+  if argv[1] == "gh" then
+    if rex.args.mode == "fail" then return { ok = false, code = 1, stdout = "", stderr = "no such PR" } end
+    return real({ "git", "checkout", "-q", "--detach", rex.args.sha }, opts)
+  end
+  return real(argv, opts)
+end
+local path, err = g.checkout_pr(rex.args.root, 5)
+print(rex.json.encode({ path = path or false, err = err and tostring(err) or false }))
+"""
+
+    def test_checkout_pr_removes_worktree_when_gh_fails(self):
+        root = self.tmp() / "repo"
+        git = make_repo(root)
+        out = rex_lua(self, "rex_co_fail", self.STUB_GH, "root=" + str(root), "mode=fail", "sha=x")
+        self.assertFalse(out["path"])
+        self.assertIn("no such PR", out["err"])
+        self.assertFalse(Path(str(root) + "-pr-5").exists())
+        self.assertNotIn("-pr-5", git("worktree", "list"))
+
+    def test_checkout_pr_reused_worktree_is_checked_out_again(self):
+        root = self.tmp() / "repo"
+        git = make_repo(root)
+        first = git("rev-parse", "HEAD")
+        (root / "g.txt").write_text("y")
+        git("add", "g.txt")
+        git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "two")
+        pr = git("rev-parse", "HEAD")
+        wt = Path(str(root) + "-pr-5")
+        self.addCleanup(shutil.rmtree, wt, True)
+        git("worktree", "add", "-q", "--detach", str(wt), first)  # left behind by an earlier failed checkout
+        out = rex_lua(self, "rex_co_reuse", self.STUB_GH, "root=" + str(root), "mode=ok", "sha=" + pr)
+        self.assertEqual(out["path"], str(wt))
+        self.assertEqual(subprocess.run(["git", "-C", str(wt), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip(), pr)
+
+    def test_spaces_refresh_action_returns_immediately(self):
+        start = time.monotonic()
+        r = subprocess.run(["rex", "do", "spaces_refresh"], capture_output=True, text=True)
+        elapsed = time.monotonic() - start
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertLess(elapsed, 1.5)
