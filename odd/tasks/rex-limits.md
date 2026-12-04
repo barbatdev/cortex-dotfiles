@@ -20,7 +20,7 @@ Explorar hasta dónde llega la personalización de Rex (terminal + multiplexor, 
 
 - T1 (S1): look RefactorIA de Herdr en Rex — `rex/init.lua` versionado, `rex/themes/refactoria`, `rex/appearance.sh`. Prueba: `rex config check` + `defaults read` + captura visual. Commit `de4cc8e`. ✅
 - T2 (S5): roadmap ODD + pruebas — este documento, entrada en `odd/roadmap.md`, `tests/rex_test.py` (unittest; checks vivos se saltean sin rex). ✅
-- T3 (S2): acciones Lua con `rex.ui.pick` — selector de worktrees/proyectos que abre sesión con layout. Prueba: acción listada en `rex actions` e invocable no interactivamente. Commit COMMIT. ✅
+- T3 (S2): acciones Lua con `rex.ui.pick` — selector de worktrees/proyectos que abre sesión con layout. Prueba: acción listada en `rex actions` e invocable no interactivamente. Commit 3a93a82. ✅
 - T4 (S3): handlers `rex.on` — reacción a cwd/fin de programa. Prueba: script `rex do` que dispara el evento y verifica el efecto. Commit pendiente.
 - T5 (S4): program status protocol desde agentes (Pi/Claude) hacia tabs de Rex. Prueba: emitir la secuencia y leer el estado con la API (`program_status`). Commit pendiente.
 
