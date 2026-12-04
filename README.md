@@ -102,6 +102,13 @@ Cada archivo que cambia queda con backup `*.bak-profiles-<fecha>`. Correrlo dos 
 | `gbarbatdev` | Abre una instancia local y aislada de Ghostty con Barbatdev |
 | `grefactoria` | Abre una instancia local y aislada de Ghostty con RefactorIA |
 
+### Rex
+
+`rex/init.lua` se linkea a `~/.config/rex/init.lua` (keybindings migrados de tmux, Herdr y Ghostty). El look RefactorIA de Herdr se aplica en dos pasos:
+
+1. Importar `rex/themes/refactoria` (generado desde `herdr/desktop/themes/refactoria.json`) en Rex: Settings → Themes → Import Theme.
+2. Correr `rex/appearance.sh`: selecciona ese theme y configura sidebar vertical, superficies teñidas, borde del pane activo en accent y panes inactivos atenuados. Rex aplica los cambios en vivo.
+
 Los launchers `g*` usan una instancia nueva de Ghostty, heredan la config base explícitamente antes del overlay visual y esperan hasta que esa instancia se cierre para poder limpiar su config temporal. Los launchers `h*` requieren ejecutarse desde una shell externa a Herdr; una invocación realmente anidada se rechaza para proteger el workspace activo.
 
 ## Pilotos visuales locales aprobados
