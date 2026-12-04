@@ -39,6 +39,7 @@ Explorar hasta dónde llega la personalización de Rex (terminal + multiplexor, 
 - T16 (S7): arranque automático de `rex/events.lua` — LaunchAgent macOS (KeepAlive) instalado por `install.sh` con backup/symlink como el resto. Commit e3cb35f. ✅
 - T17 (S8): dock TUI `rex/dock.py` (curses, paleta refactoria) en un pane angosto a la izquierda con secciones Espacios / Agentes / GitHub; datos vía los módulos Lua existentes (`rex do`); Enter actúa (abrir espacio, saltar al agente, abrir PR); acción `dock_toggle` en `ctrl+a b`. Commit 4ab34a7. ✅
 - T17b (S8): ajustes del dock tras revisión — (a) Espacios = solo sesiones abiertas de Rex (cada sesión con su repo/branch ↑↓● desde la caché; Enter la selecciona), el picker `ctrl+a shift+s` sigue cubriendo todo ~/dev; (b) ancho ~34 columnas: la proporción se calcula desde el ancho real de la ventana al abrir. Commit ca9112d. ✅
+- T18 (S8, L26): panel derecho toggleable de GitHub como TUI (`rex/panel.py`), igual que el `panel` de herdr (`layouts/refactoria.json`: columna derecha con stack files/changes/github); diseño `design/herdr-github-panel/02-rich-tabs.html`; datos vía `rex/github.lua`; `ctrl+a g` abre/cierra el panel (el picker `github_open` queda en la paleta). Files/Changes fuera de alcance salvo pedido. Commit pendiente.
 
 ## Log
 
