@@ -139,7 +139,7 @@ rex.action({
 rex.bind("ctrl+a>w", "worktree_open")
 
 -- Space picker (rex/spaces.lua, herdr refactoria-spaces): repos with their worktrees under the main
--- checkout, branch ↑ahead ↓behind ● uncommitted. Focuses the session labeled with the folder name
+-- checkout, branch ↑ahead ↓behind ● uncommitted (read from spaces' status cache, T14). Focuses the session labeled with the folder name
 -- or creates it there. Pass path= to skip the picker.
 local spaces = require("spaces")
 rex.action({
@@ -162,6 +162,20 @@ rex.action({
   end,
 })
 rex.bind("ctrl+a>shift+s", "space_open")
+
+-- Rebuild the space picker's status cache now (rex/events.lua also refreshes it every 120 s).
+rex.action({
+  name = "spaces_refresh",
+  title = "Refresh Spaces",
+  description = "Refresh branch, ahead/behind and uncommitted status of every space under ~/dev",
+  category = "Worktrees",
+  keywords = "space refresh git status cache",
+  run = function()
+    local ok, err = spaces.refresh_all()
+    if not ok then error(err, 0) end
+    return { refreshed = true, cache = spaces.cache_path() }
+  end,
+})
 
 -- GitHub picker (rex/github.lua, herdr refactoria-github, herdr's ctrl-a g): pick PRs / Issues / CI /
 -- Inbox (count + ● when something needs you), then an item to open in the browser; a PR can also be

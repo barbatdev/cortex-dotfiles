@@ -559,6 +559,64 @@ print(rex.json.encode(s.items({
         self.assertEqual(self.sessions(repo.name), [a["session_id"]])
 
 
+
+@unittest.skipUnless(HAS_REX, "rex CLI not installed")
+class LiveSpacesCacheTest(unittest.TestCase):
+    """T14 (S7): space_open opens fast from git worktree list; ahead/behind/● come from a JSON cache."""
+
+    def test_entries_decorated_from_cache_missing_or_stale_is_branch_only(self):
+        items = rex_lua(self, "rex_spaces_cached", """
+local s = require("spaces")
+print(rex.json.encode(s.items(s.entries({
+  { path = "/d/a", main = "/d/a", branch = "main" },
+  { path = "/d/b", main = "/d/b", branch = "dev" },
+  { path = "/d/c", main = "/d/c", branch = "new" },
+  { path = "/d/e", main = "/d/e", branch = "detached" },
+}, {
+  ["/d/a"] = { branch = "main", ahead = 1, behind = 2, dirty = true, at = 1 },
+  ["/d/c"] = { branch = "old", ahead = 5, behind = 0, dirty = true, at = 1 },
+}))))
+""")
+        self.assertEqual([(i["id"], i["subtitle"]) for i in items], [
+            ("/d/a", "main ↑1 ↓2 ●"), ("/d/b", "dev"), ("/d/c", "new"), ("/d/e", "detached")])
+
+    def test_refresh_writes_cache_and_picker_shows_dirty(self):
+        tmp = Path(tempfile.mkdtemp(prefix="rexcache-")).resolve()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        repo = tmp / "dev" / "repo"
+        repo.mkdir(parents=True)
+        git = lambda *a: subprocess.run(["git", "-C", str(repo), *a], check=True, capture_output=True)
+        git("init", "-q", "-b", "main")
+        (repo / "f.txt").write_text("x")
+        git("add", "f.txt")
+        git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "one")
+        (repo / "new.txt").write_text("y")
+        cache = tmp / "cache" / "cortex" / "rex-spaces.json"
+        out = rex_lua(self, "rex_spaces_refresh", """
+local s = require("spaces")
+s.refresh_all(rex.args.root, rex.args.cache)
+print(rex.json.encode(s.list(rex.args.root, rex.args.cache)))
+""", "root=" + str(tmp / "dev"), "cache=" + str(cache))
+        entry = json.loads(cache.read_text())[str(repo)]
+        self.assertEqual((entry["branch"], entry["ahead"], entry["behind"], entry["dirty"]), ("main", 0, 0, True))
+        self.assertIsInstance(entry["at"], (int, float))
+        self.assertEqual(out, [{"id": str(repo), "title": "repo", "subtitle": "main ●", "icon": "folder"}])
+        self.assertEqual([p.name for p in cache.parent.iterdir()], ["rex-spaces.json"])
+
+    @unittest.skipUnless((Path.home() / "dev").is_dir(), "no ~/dev on this machine")
+    def test_picker_items_for_home_dev_under_1_5s(self):
+        start = time.monotonic()
+        out = rex_lua(self, "rex_spaces_timing", 'print(rex.json.encode({ n = #require("spaces").list() }))\n')
+        elapsed = time.monotonic() - start
+        print("\nspaces.list() on ~/dev: %d items in %.2fs" % (out["n"], elapsed))
+        self.assertGreater(out["n"], 0)
+        self.assertLess(elapsed, 1.5)
+
+    def test_refresh_spaces_action_loaded(self):
+        actions = subprocess.run(["rex", "actions"], capture_output=True, text=True).stdout
+        self.assertRegex(actions, r"spaces_refresh\s+Refresh Spaces")
+
+
 GH_PR = lambda **o: {**{
     "number": 7, "title": "Add x", "url": "https://github.com/a/b/pull/7", "isDraft": False, "headRefName": "feat/x",
     "author": {"login": "ana"}, "reviewDecision": "REVIEW_REQUIRED", "mergeable": "MERGEABLE",

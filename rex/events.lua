@@ -95,3 +95,17 @@ end
 rex.on("window_closed", function(_, ev) last[ev.window_id] = nil end)
 
 if rex.session_id then name_windows(rex.session_id) end
+
+-- Space status cache (T14, rex/spaces.lua): full refresh at start and every 120 s; the worktree a
+-- shell cds into is refreshed 2 s after its last pwd change.
+local spaces = require("spaces")
+local wt_pending = {}
+rex.on("terminal.pwd_changed", function(_, ev)
+  local r = rex.exec({ "git", "-C", lib.url_to_path(ev.pwd), "rev-parse", "--show-toplevel" }, { timeout = 2 })
+  local top = r and r.code == 0 and (r.stdout or ""):gsub("%s+$", "") or ""
+  if top == "" then return end
+  if wt_pending[top] then wt_pending[top]:cancel() end
+  wt_pending[top] = rex.after(2, function() wt_pending[top] = nil; pcall(spaces.refresh, { top }) end)
+end)
+rex.after(1, function() pcall(spaces.refresh_all_batched) end)
+rex.every(120, function() pcall(spaces.refresh_all_batched) end)

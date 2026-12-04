@@ -1,5 +1,5 @@
 -- Space picker (port of herdr refactoria-spaces): repos under ~/dev with their worktrees grouped under
--- the main checkout, branch, ahead/behind and an uncommitted marker. A space is a Rex session
+-- the main checkout, branch, ahead/behind and an uncommitted marker (from the status cache). A space is a Rex session
 -- labeled with the folder name: opening one focuses that session or creates it.
 local worktrees = require("worktrees")
 local M = {}
@@ -67,15 +67,95 @@ function M.items(entries)
   return items
 end
 
--- Every worktree under root with its git status (one `git status` per worktree). Worktrees git
--- cannot answer for (a prunable entry whose folder is gone, a timeout) are left out: not a space.
-function M.list(root)
-  local entries = {}
-  for _, w in ipairs(worktrees.scan(root)) do
-    local r = rex.exec({ "git", "-C", w.path, "--no-optional-locks", "status", "--porcelain=v2", "--branch" }, { timeout = 3 })
-    if r and r.ok then entries[#entries + 1] = { path = w.path, main = w.main, git = M.parse_status(r.stdout) } end
+-- Status cache (T14): { [worktree path] = { branch, ahead, behind, dirty (bool), at (epoch s) } } in
+-- $XDG_CACHE_HOME/cortex/rex-spaces.json, written by refresh/refresh_all (rex/events.lua, the
+-- spaces_refresh action). cache_path args exist for tests; nil means this default.
+function M.cache_path()
+  local xdg = os.getenv("XDG_CACHE_HOME")
+  if not xdg or xdg == "" then xdg = os.getenv("HOME") .. "/.cache" end
+  return xdg .. "/cortex/rex-spaces.json"
+end
+
+function M.read_cache(path)
+  local f = io.open(path or M.cache_path(), "r")
+  if not f then return {} end
+  local text = f:read("*a")
+  f:close()
+  local ok, data = pcall(rex.json.decode, text)
+  return ok and type(data) == "table" and data or {}
+end
+
+-- Write temp then rename, so a reader never sees a half-written file.
+function M.write_cache(data, path)
+  path = path or M.cache_path()
+  rex.exec({ "mkdir", "-p", (path:match("^(.*)/[^/]*$")) }, { timeout = 2 })
+  local tmp = path .. ".tmp"
+  local f, err = io.open(tmp, "w")
+  if not f then return nil, err end
+  f:write(rex.json.encode(data))
+  f:close()
+  return os.rename(tmp, path)
+end
+
+-- One worktree's cache entry from `git status`, or nil when git cannot answer (folder gone, timeout).
+function M.status(path)
+  local r = rex.exec({ "git", "-C", path, "--no-optional-locks", "status", "--porcelain=v2", "--branch" }, { timeout = 3 })
+  if not (r and r.ok) then return nil end
+  local g = M.parse_status(r.stdout)
+  return { branch = g.branch or "detached", ahead = g.ahead, behind = g.behind, dirty = g.dirty > 0, at = os.time() }
+end
+
+-- Refresh the entries of paths, keeping the rest of the cache.
+function M.refresh(paths, cache_path)
+  local cache = M.read_cache(cache_path)
+  for _, p in ipairs(paths) do cache[p] = M.status(p) end
+  return M.write_cache(cache, cache_path)
+end
+
+-- Rebuild the whole cache from every worktree under root (drops worktrees that are gone).
+function M.refresh_all(root, cache_path)
+  local cache = {}
+  for _, w in ipairs(worktrees.scan(root)) do cache[w.path] = M.status(w.path) end
+  return M.write_cache(cache, cache_path)
+end
+
+-- refresh_all for long-running scripts: 10 worktrees per tick so event handlers (and termination)
+-- are not blocked for the ~7 s a full pass takes; one run at a time.
+local batching = false
+function M.refresh_all_batched(root, cache_path)
+  if batching then return end
+  batching = true
+  local list, cache, i = worktrees.scan(root), {}, 0
+  local function step()
+    for _ = 1, 10 do
+      i = i + 1
+      if i > #list then batching = false; pcall(M.write_cache, cache, cache_path); return end
+      cache[list[i].path] = M.status(list[i].path)
+    end
+    rex.after(0.05, step)
   end
-  return M.items(entries)
+  step()
+end
+
+-- items() entries from worktrees.scan rows and a cache table: the cached ahead/behind/dirty when the
+-- entry's branch still matches, else branch only (missing or stale entry).
+function M.entries(scan, cache)
+  local entries = {}
+  for _, w in ipairs(scan) do
+    local c = cache[w.path]
+    local branch = w.branch ~= "detached" and w.branch or nil
+    local git = { branch = branch }
+    if c and c.branch == w.branch then
+      git = { branch = branch, ahead = c.ahead, behind = c.behind, dirty = c.dirty and 1 or 0 }
+    end
+    entries[#entries + 1] = { path = w.path, main = w.main, git = git }
+  end
+  return entries
+end
+
+-- Picker items for every worktree under root: `git worktree list` only, status from the cache.
+function M.list(root, cache_path)
+  return M.items(M.entries(worktrees.scan(root), M.read_cache(cache_path)))
 end
 
 -- Show a session in the app: client_id when it is a connected app (the palette's), else every
