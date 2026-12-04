@@ -229,10 +229,14 @@ print(rex.json.encode(items))
         for _ in range(20):
             time.sleep(0.5)
             items = rex_lua(self, "rex_agents_list", 'print(rex.json.encode(require("agents").list()))\n')
-            if items and items[0]["id"] == block_id:
+            if any(i["id"] == block_id for i in items):
                 break
-        self.assertEqual(items[0]["id"], block_id)
-        self.assertEqual(items[0]["title"], "claude \u00b7 blocked")
+        # Other real panes (e.g. the agent running the tests) may also be blocked,
+        # so assert this pane is listed as blocked, ahead of every non-blocked pane.
+        ids = [i["id"] for i in items]
+        self.assertIn(block_id, ids)
+        self.assertEqual(items[ids.index(block_id)]["title"], "claude \u00b7 blocked")
+        self.assertTrue(all(i["title"].endswith("blocked") for i in items[:ids.index(block_id)]), items)
         result = subprocess.run(["rex", "do", "agent_jump", "block=" + block_id], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         focused = rex_lua(self, "rex_focused", """
