@@ -235,7 +235,7 @@ rex.action({
 })
 -- ctrl+a g toggles the GitHub panel (panel_toggle, below); this picker stays in the palette.
 
--- Dock (rex/dock.py, T17): herdr's left sidebar (brand / Espacios / Agentes) as a curses TUI in a
+-- Dock (rex/dock.py, T17/T20): herdr's left sidebar (brand / Espacios / Agentes) as a curses TUI in a
 -- pane on the left of the window (~34 columns, spaces.dock_ratio), opened without taking focus; toggling again closes it. The
 -- dock is the block labeled "dock"; dock.py is found next to the real path of this config file.
 local CONFIG_FILE = debug.getinfo(1, "S").source:gsub("^@", "")
@@ -342,6 +342,26 @@ local function close_block(view, win, b)
   pin_sides(view.session_id, win.window_id, cols)
   return { open = false, block = b.block_id }
 end
+-- The dock replaces Rex's own sidebar (T20, L32): opening it hides the sidebar, closing it shows it
+-- again only if the dock was the one that hid it. Clients only offer client.sidebar.toggle (no set),
+-- so the current state is read first from the app's defaults (Workspace.sidebarCollapsed, updated
+-- live by the toggle) and the toggle is sent only when the state differs.
+local SIDEBAR_DEFAULTS = { "defaults", "read", "com.superlogical.rex", "Workspace.sidebarCollapsed" }
+local dock_hid_sidebar = false
+local function sidebar_collapsed()
+  local r = rex.exec(SIDEBAR_DEFAULTS, { timeout = 5 })
+  return r and r.ok and r.stdout:match("^%s*1") ~= nil
+end
+local function set_sidebar_collapsed(collapsed)
+  if sidebar_collapsed() == collapsed then return false end
+  for _, c in ipairs((rex.call("client.list", {}) or {}).clients or {}) do
+    if c.info and c.info.kind == "app" and c.connection_state == "connected" then
+      -- The setting is app-wide: one toggle from one app client flips it.
+      return rex.call("client.perform", { client_id = c.client_id, action = "client.sidebar.toggle", args = {} }) ~= nil
+    end
+  end
+  return false
+end
 rex.action({
   name = "dock_toggle",
   title = "Toggle Dock",
@@ -353,8 +373,15 @@ rex.action({
     local win = window_of(view, ctx and ctx.block_id)
     if not win then error("no window", 0) end
     local dock = labeled(win, "dock")
-    if dock then return close_block(view, win, dock) end
-    return open_side(view, win, "dock", "before", 34, { "python3", script_path("dock.py") })
+    if dock then
+      local res = close_block(view, win, dock)
+      if dock_hid_sidebar then set_sidebar_collapsed(false) end
+      dock_hid_sidebar = false
+      return res
+    end
+    local res = open_side(view, win, "dock", "before", 34, { "python3", script_path("dock.py") })
+    dock_hid_sidebar = set_sidebar_collapsed(true) or dock_hid_sidebar
+    return res
   end,
 })
 rex.bind("ctrl+a>b", "dock_toggle")

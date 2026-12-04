@@ -1,4 +1,4 @@
-"""Pure checks for the Rex dock (rex/dock.py, T17 in odd/tasks/rex-limits.md): parsing, render, keys.
+"""Pure checks for the Rex dock (rex/dock.py, T17/T20 in odd/tasks/rex-limits.md): parsing, render, keys.
 
 Run: python3 -B -m unittest tests/rex_dock_test.py
 No TTY or rex server needed; live checks are LiveDockTest in tests/rex_test.py.
@@ -67,38 +67,100 @@ class ParseTest(unittest.TestCase):
 
 
 class RenderTest(unittest.TestCase):
-    def test_sections_top_to_bottom_without_github(self):
-        lines = dock.render(loaded(), 34, 30)
-        self.assertEqual(len(lines), 30)
-        self.assertEqual(lines[0], " RefactorIA")
-        self.assertTrue(lines[1].startswith("▍ Espacios"))
-        self.assertTrue(lines[1].endswith("3"))
-        agents_at = next(i for i, l in enumerate(lines) if "Agentes" in l)
-        self.assertGreater(agents_at, 1)
-        self.assertTrue(lines[agents_at].endswith("1 needs you · 1 running"))
-        self.assertFalse(any("GitHub" in l for l in lines))
-        self.assertTrue(lines[-1].startswith(" ⏎ open"))
+    """T20: design/rex-dock/01-split-roles.html (34x60 cells), Espacios 55% / Agents tray 45%."""
 
-    def test_spaces_are_sessions_with_repo_branch_and_current_marked(self):
-        lines = dock.render(loaded(), 34, 30)
-        self.assertEqual([l.rstrip() for l in lines[2:8]], [
-            "▌ rex-dotfiles                here", "  cortex-dotfiles-rex",
-            "  feat/rex-dock ↑1 ●",
-            "  infra", "  no git branch",
-            "  scratch",
-        ])
+    def test_rows_match_the_artboard(self):
+        lines = dock.render(loaded(), 34, 60)
+        self.assertEqual(len(lines), 60)
+        expected = {
+            0: " ◆ RefactorIA dock           ⌃a b ",
+            1: "",
+            2: "▍ ESPACIOS  3              ⌃a⇧s + ",
+            3: "",
+            4: "▍ rex-dotfiles             ▲ here ",
+            5: "▍   feat/rex-dock ↑1 ●",
+            6: "▍   ⎇ cortex-dotfiles-rex",
+            7: "",
+            8: "  infra",
+            9: "    no git branch",
+            10: "",
+            11: "  scratch",
+            12: "",
+            32: "",
+            33: "─" * 34,
+            34: "  AGENTES  5                ▲1 ◆1 ",
+            35: "",
+            36: "   NEEDS YOU",
+            37: "  ▲ claude · rex-dotfiles",
+            38: "    approve?",
+            39: "",
+            40: "   RUNNING",
+            41: "  ◆ pi · rex-dotfiles",
+            42: "    thinking",
+            43: "",
+            44: "   RECENT",
+            45: "  ✓ gentle-shell · rex-dotfiles",
+            46: "    shell",
+            47: "  ✓ claude · rex-dotfiles",
+            48: "    ok",
+            49: "  ✓ pi · rex-dotfiles",
+            50: "    x",
+            51: "",
+            58: "",
+            59: " ⏎ open  tab section  j/k move  q ",
+        }
+        self.assertEqual({i: lines[i].rstrip() for i in expected}, {i: t.rstrip() for i, t in expected.items()})
 
-    def test_agents_needs_you_then_running_then_recent_with_glyph_and_word(self):
-        lines = dock.render(loaded(), 34, 30)
-        start = next(i for i, l in enumerate(lines) if "Agentes" in l) + 1
-        body = [l.rstrip() for l in lines[start:-1] if l.strip()]
-        self.assertEqual(body, [
-            " Needs you  1", "  ▲ claude               Needs you", "    approve?",
-            " Running  1", "  ◆ pi                     Working", "    thinking",
-            " Recent  3", "  ✓ gentle-shell              Done", "    shell",
-            "  ✓ claude                    Done", "    ok",
-            "  ✓ pi                        Done", "    x",
-        ])
+    def test_split_is_55_45_with_the_tray_on_dark_900(self):
+        for height in (30, 45, 60):
+            rows = dock.render_rows(loaded(), 34, height)
+            sep = int(height * 0.55 + 0.5)
+            self.assertEqual("".join(t for t, _, _ in rows[sep]["segs"]), "─" * 34)
+            self.assertEqual({r["bg"] for r in rows[:sep + 1]} - {"surface", "raised"}, set(), height)
+            self.assertEqual({r["bg"] for r in rows[sep + 1:-1]}, {"tray"}, height)
+            self.assertEqual(rows[-1]["bg"], "raised")
+            self.assertIn("AGENTES", dock.render(loaded(), 34, height)[sep + 1])
+
+    def test_spare_rows_stay_inside_each_section(self):
+        # Few sessions: the tray does not move up (fixed 55/45), Espacios pads with surface rows.
+        state = loaded()
+        state["data"]["spaces"] = state["data"]["spaces"][:1]
+        lines = dock.render(state, 34, 60)
+        self.assertEqual(lines[34].split()[0], "AGENTES")
+        self.assertEqual(lines[8:33], [""] * 25)
+
+    def test_selection_is_violet_bar_on_dark_700_not_a_white_block(self):
+        rows = dock.render_rows(loaded(), 34, 60)
+        for r in rows[4:7]:
+            self.assertEqual(r["bg"], "raised")
+            self.assertEqual(r["segs"][0][:2], ("▍", "accent"))
+        self.assertEqual(rows[8]["bg"], "surface")
+        self.assertFalse(any(r["bg"] == "sel" or any(fg == "sel" for _, fg, _ in r["segs"]) for r in rows))
+        self.assertFalse(any("▌" in l for l in dock.render(loaded(), 34, 60)))
+
+    def test_focused_section_has_amber_marker_and_bold_white_title(self):
+        rows = dock.render_rows(loaded(), 34, 60)
+        self.assertEqual(rows[2]["segs"][0][:2], ("▍", "spark"))
+        self.assertIn((" ESPACIOS", "text", True), rows[2]["segs"])
+        self.assertIn((" AGENTES", "text2", False), rows[34]["segs"])
+        state, _ = dock.reduce(loaded(), "tab")
+        lines, rows = dock.render(state, 34, 60), dock.render_rows(state, 34, 60)
+        self.assertEqual(lines[2][0], " ")
+        self.assertEqual(rows[34]["segs"][0][:2], ("▍", "spark"))
+        self.assertEqual(lines[4].rstrip(), "  rex-dotfiles" + " " * 13 + "▲ here")
+        self.assertEqual(lines[6], "")  # the worktree line only shows on the selected space
+        self.assertEqual(lines[37].rstrip(), "▍ ▲ claude · rex-dotfiles")
+        self.assertEqual(rows[37]["bg"], "raised")
+        self.assertEqual(rows[38]["bg"], "raised")
+
+    def test_no_agents_is_all_quiet(self):
+        state = loaded()
+        state["data"]["agents"] = []
+        lines = dock.render(state, 34, 60)
+        self.assertEqual(lines[4].rstrip(), "▍ rex-dotfiles" + " " * 15 + "here")
+        self.assertEqual([l.rstrip() for l in lines[34:42]], [
+            "  AGENTES  0            All quiet", "", "   ✓ All quiet", "   Nadie te necesita ni corre.", "",
+            "   ⌃a d abrir un agente acá", "", ""])
 
     def test_every_line_fits_the_width(self):
         state = loaded()
@@ -106,39 +168,28 @@ class RenderTest(unittest.TestCase):
         for width in (20, 34):
             lines = dock.render(state, width, 30)
             self.assertTrue(all(len(l) <= width for l in lines), lines)
-        self.assertIn("…", dock.render(state, 20, 30)[2])
+        self.assertIn("…", dock.render(state, 20, 30)[4])
 
     def test_loading_and_error(self):
         state = dock.new_state()
-        lines = dock.render(state, 34, 12)
-        self.assertTrue(lines[1].endswith("…"))
-        self.assertEqual(lines[2], "  …")
-        state["error"]["agents"] = "no server"
-        lines = dock.render(state, 34, 12)
-        at = next(i for i, l in enumerate(lines) if "Agentes" in l)
-        self.assertTrue(lines[at].endswith("?"))
-        self.assertEqual(lines[at + 1], "  ? no server")
-
-    def test_no_agents_is_all_quiet(self):
-        state = loaded()
-        state["data"]["agents"] = []
         lines = dock.render(state, 34, 20)
-        self.assertTrue(any(l.startswith("  Agentes") and l.endswith("All quiet") for l in lines))
+        self.assertTrue(lines[2].startswith("▍ ESPACIOS  …"))
+        self.assertEqual(lines[4], "  …")
+        state["error"]["agents"] = "no server"
+        lines = dock.render(state, 34, 20)
+        self.assertTrue(lines[12].startswith("  AGENTES  ?"))
+        self.assertEqual(lines[14], "  ? no server")
 
-    def test_many_spaces_scroll_to_keep_cursor_and_agents_visible(self):
+    def test_many_spaces_scroll_to_keep_cursor_and_tray_fixed(self):
         state = loaded()
         state["data"]["spaces"] = [{"id": "s%d" % i, "label": "space-%03d" % i, "current": False,
                                     "name": "r", "branch": "main"} for i in range(300)]
         state["cursor"]["spaces"] = 250
         lines = dock.render(state, 34, 30)
         self.assertEqual(len(lines), 30)
-        self.assertIn("▌ space-250", lines)
-        self.assertTrue(any("Needs you" in l for l in lines))
-
-    def test_selection_row_uses_selection_colors(self):
-        rows = dock.render_rows(loaded(), 34, 30)
-        self.assertEqual(rows[2]["bg"], "sel")
-        self.assertEqual(rows[5]["bg"], "surface")
+        self.assertIn("▍ space-250", [l.rstrip() for l in lines])
+        self.assertTrue(lines[18].startswith("  AGENTES"))
+        self.assertIn("   NEEDS YOU", lines)
 
 
 class KeysTest(unittest.TestCase):
@@ -195,6 +246,19 @@ class ColorTest(unittest.TestCase):
         self.assertEqual(dock.PALETTE["brand"], "#7127FF")
         self.assertEqual((dock.PALETTE["blocked"], dock.PALETTE["working"], dock.PALETTE["done"]),
                          ("#FFC857", "#8CC8FF", "#58E6A8"))
+
+    def test_fixed_palette_maps_theme_colors_to_ansi_and_the_rest_to_xterm_256(self):
+        # Rex: can_change_color() is false; ANSI 0-15 are rex/themes/refactoria.
+        class Fake:
+            COLORS = 256
+            def start_color(self): pass
+            def can_change_color(self): return False
+        idx = dock.Colors(Fake()).index
+        self.assertEqual({r: idx[r] for r in ("background", "text", "grey", "blocked", "working", "done", "error")},
+                         {"background": 0, "text": 15, "grey": 8, "blocked": 3, "working": 4, "done": 2, "error": 1})
+        self.assertEqual({r: idx[r] for r in ("surface", "raised", "secondary", "text2", "border", "accent", "spark")},
+                         {"surface": 234, "raised": 236, "secondary": 255, "text2": 248, "border": 238,
+                          "accent": 141, "spark": 215})
 
     def test_nearest256_for_surfaces(self):
         self.assertEqual(dock.nearest256("#000000"), 16)

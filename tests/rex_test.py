@@ -931,23 +931,26 @@ end
         env = {**os.environ, "REX_BLOCK": shell}
         size = 'print(rex.json.encode(rex.block.call("com.superlogical.terminal", "size", { block_id = rex.args.b })))'
         window_cols = rex_lua(self, "rex_dock_cols", size, "b=" + shell)["columns"]  # shell = whole window
+        sidebar_before = sidebar_collapsed()
+        self.addCleanup(restore_sidebar, sidebar_before)
         first = subprocess.run(["rex", "do", "dock_toggle"], capture_output=True, text=True, env=env)
         self.assertEqual(first.returncode, 0, first.stderr)
         docks = [b for b in self.blocks(window_id) if b["label"] == "dock"]
         self.assertEqual(len(docks), 1, self.blocks(window_id))
         self.assertEqual(json.loads(first.stdout), {"open": True, "block": docks[0]["block_id"]})
         self.assertEqual(self.focused(window_id), shell)
+        self.assertTrue(sidebar_collapsed())  # T20: the dock replaces Rex's sidebar while it is open
         screen = ""
         for _ in range(10):
             time.sleep(0.5)
             screen = subprocess.run(["rex", "capture", "-b", docks[0]["block_id"]], capture_output=True, text=True).stdout
-            if "Espacios" in screen and "Agentes" in screen and "…" not in screen.splitlines()[1]:
+            if "ESPACIOS" in screen and "AGENTES" in screen and "…" not in screen.splitlines()[2]:
                 break
         self.assertIn("RefactorIA", screen)
-        self.assertIn("Espacios", screen)
-        self.assertIn("Agentes", screen)
+        self.assertIn("ESPACIOS", screen)
+        self.assertIn("AGENTES", screen)
         self.assertNotIn("GitHub", screen)
-        self.assertRegex(screen, r"Espacios\s+\d+\n")  # open sessions from spaces.sessions()
+        self.assertRegex(screen, r"ESPACIOS\s+\d+\s")  # open sessions from spaces.sessions()
         # T17b: ~34 columns, not a fixed 22%. A window no app shows keeps every block at its default
         # size, so the dock's width is its layout share times the window's columns measured before.
         share = rex_lua(self, "rex_dock_share", """
@@ -960,6 +963,21 @@ end
         self.assertEqual(second.returncode, 0, second.stderr)
         self.assertEqual(json.loads(second.stdout), {"open": False, "block": docks[0]["block_id"]})
         self.assertEqual([b["block_id"] for b in self.blocks(window_id)], [shell])
+        self.assertEqual(sidebar_collapsed(), sidebar_before)  # restored as it was
+
+
+def sidebar_collapsed():
+    r = subprocess.run(["defaults", "read", "com.superlogical.rex", "Workspace.sidebarCollapsed"],
+                       capture_output=True, text=True)
+    return r.stdout.strip() == "1"
+
+
+def restore_sidebar(collapsed):
+    """Put Rex's sidebar back if a failing dock test left it changed."""
+    if sidebar_collapsed() != collapsed:
+        subprocess.run(["rex", "do", "-e", 'for _, c in ipairs(rex.call("client.list", {}).clients or {}) do '
+                        'if c.info and c.info.kind == "app" then rex.call("client.perform", { client_id = c.client_id, '
+                        'action = "client.sidebar.toggle", args = {} }) return end end'], capture_output=True)
 
 
 @unittest.skipUnless(HAS_REX, "rex CLI not installed")

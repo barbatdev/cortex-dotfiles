@@ -1,0 +1,28 @@
+{
+  "title": "Rex dock",
+  "brief": "Rediseño del dock de Rex (TUI curses, pane izquierdo de 34 columnas que reemplaza al sidebar nativo): Espacios (sesiones abiertas con repo/worktree, branch ↑↓●) y Agentes (Needs you / Running / Recent), jerarquía clara, selección liviana, sin hueco, solo tokens RefactorIA como fg/bg de celda, estado = glifo + palabra.",
+  "feature": "odd/tasks/rex-limits.md",
+  "artboards": [
+    {
+      "file": "01-split-roles.html",
+      "title": "Split roles · Espacios / bandeja de Agentes",
+      "tradeoff": "Roles claros y lugar fijo para cada cosa (bandeja dark-900 55/45 con resumen); con pocas sesiones queda aire en Espacios y la bandeja no cede filas",
+      "width": 1600,
+      "height": 1180
+    },
+    {
+      "file": "02-agents-inbox.html",
+      "title": "Agents-first inbox",
+      "tradeoff": "Needs you siempre arriba con la pregunta completa y sin huecos; Espacios cambia de posición según cuántos agentes haya (lo compensan los atajos 1-9)",
+      "width": 1600,
+      "height": 1180
+    },
+    {
+      "file": "03-tinted-groups.html",
+      "title": "Tinted groups · máquina → espacio → agente",
+      "tradeoff": "Agentes en el contexto de su espacio, bandas por máquina como herdr 02, sin hueco; sin bandeja de atención, un ▲ puede quedar fuera de vista con muchas sesiones",
+      "width": 1600,
+      "height": 1180
+    }
+  ]
+}
