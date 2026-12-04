@@ -51,6 +51,27 @@ class ThemeTest(unittest.TestCase):
     def test_init_lua_is_linked_by_installer(self):
         self.assertIn('"rex/init.lua|$HOME/.config/rex/init.lua|all"', (ROOT / "install.sh").read_text())
 
+    def test_worktrees_module_is_linked_by_installer(self):
+        # init.lua requires it; a missing link breaks the whole config.
+        self.assertIn('"rex/worktrees.lua|$HOME/.config/rex/worktrees.lua|all"', (ROOT / "install.sh").read_text())
+
+    def test_zsh_osc7_percent_encodes_reserved_characters(self):
+        zshrc = (ROOT / "zsh/zshrc").read_text()
+        region = zshrc[zshrc.index("#region Rex"):zshrc.index("#endregion", zshrc.index("#region Rex"))]
+        result = subprocess.run(
+            ["zsh", "-fc", region + "\ncd \"$1\" && _rex_report_pwd", "zsh", str(self.weird_dir())],
+            capture_output=True, text=True, env={**os.environ, "REX_BLOCK": "test", "HOST": "h"},
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("/a%2541b%20c\a", result.stdout)
+
+    def weird_dir(self):
+        base = Path(os.environ.get("TMPDIR", "/tmp")) / "rex_osc7_test"
+        path = base / "a%41b c"
+        path.mkdir(parents=True, exist_ok=True)
+        self.addCleanup(shutil.rmtree, base, True)
+        return path
+
 
 @unittest.skipUnless(HAS_REX, "rex CLI not installed")
 class LiveConfigTest(unittest.TestCase):

@@ -25,7 +25,10 @@ unfunction _cortex_dotfiles_source_optional
 #region Rex
 # Report the working directory to Rex (OSC 7) so rex/events.lua can label panes.
 if [[ -n "$REX_BLOCK" ]]; then
-  _rex_report_pwd() { printf '\e]7;file://%s%s\a' "$HOST" "${PWD// /%20}"; }
+  _rex_report_pwd() {
+    local p=${PWD//\%/%25}
+    printf '\e]7;file://%s%s\a' "$HOST" "${p// /%20}"
+  }
   autoload -Uz add-zsh-hook
   add-zsh-hook chpwd _rex_report_pwd
   _rex_report_pwd
