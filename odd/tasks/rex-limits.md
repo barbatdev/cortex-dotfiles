@@ -33,7 +33,7 @@ Explorar hasta dónde llega la personalización de Rex (terminal + multiplexor, 
 - T11 (S7): auto-nombre de tabs "Programa · contexto" (como refactoria-tabs T20) en `rex/events.lua`. Commit 4b2001a. ✅
 - T12 (S7): picker de espacios — repos con worktrees debajo, branch y ahead/behind/uncommitted, abre o enfoca sesión. Commit fc6e411. ✅
 - T13 (S7): picker GitHub del repo activo — PRs/issues/CI vía `gh`, abre en navegador o worktree. Commit ab61eb9. ✅
-- T14 (S7): picker de espacios instantáneo — `space_open` abre al instante con repo/worktree/branch; ahead/behind/● salen de una caché que refresca `rex/events.lua` (usuario eligió "Abrir rápido, estado después"; medido ~7 s sin caché, L16). Commit pendiente.
+- T14 (S7): picker de espacios instantáneo — `space_open` abre al instante con repo/worktree/branch; ahead/behind/● salen de una caché que refresca `rex/events.lua` (usuario eligió "Abrir rápido, estado después"; medido ~7 s sin caché, L16). Commit 62ee898. ✅
 
 ## Log
 
