@@ -854,3 +854,44 @@ print(rex.json.encode({ path = path or false, err = err and tostring(err) or fal
         elapsed = time.monotonic() - start
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertLess(elapsed, 1.5)
+
+
+AGENT_LABEL = "dev.barbat.rex-events"
+AGENT_TEMPLATE = REX / (AGENT_LABEL + ".plist.template")
+
+
+class LaunchAgentTest(unittest.TestCase):
+    """T16: rex/events.lua starts at login via a LaunchAgent rendered by install.sh."""
+
+    def test_template_has_keepalive_runatload_and_events_path(self):
+        text = AGENT_TEMPLATE.read_text()
+        for needle in ("<key>Label</key><string>%s</string>" % AGENT_LABEL, "<key>RunAtLoad</key><true/>",
+                       "<key>KeepAlive</key><true/>", "<key>ThrottleInterval</key>", "@REX_BIN@",
+                       "@DOTFILES@/rex/events.lua", "<string>--all</string>", "<string>--autostart=false</string>",
+                       "Library/Logs/rex-events.log"):
+            self.assertIn(needle, text)
+
+    @unittest.skipUnless(shutil.which("plutil"), "plutil (macOS) not available")
+    def test_rendered_template_lints(self):
+        text = (AGENT_TEMPLATE.read_text().replace("@REX_BIN@", "/x/Rex Server.app/rex")
+                .replace("@DOTFILES@", "/x/dotfiles").replace("@HOME@", "/Users/x"))
+        with tempfile.NamedTemporaryFile("w", suffix=".plist", delete=False) as f:
+            f.write(text)
+        self.addCleanup(os.unlink, f.name)
+        r = subprocess.run(["plutil", "-lint", f.name], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_install_renders_and_bootstraps_agent(self):
+        text = (ROOT / "install.sh").read_text()
+        for needle in ('REX_AGENT_LABEL="%s"' % AGENT_LABEL, 'rex/$REX_AGENT_LABEL.plist.template', "Library/LaunchAgents",
+                       "launchctl bootstrap", "launchctl bootout"):
+            self.assertTrue(needle in text, needle)
+
+
+@unittest.skipUnless(HAS_REX and shutil.which("launchctl"), "rex/launchd not available")
+class LiveLaunchAgentTest(unittest.TestCase):
+    def test_agent_is_running(self):
+        r = subprocess.run(["launchctl", "print", "gui/%d/%s" % (os.getuid(), AGENT_LABEL)], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("state = running", r.stdout)
+        self.assertIn(str(REX / "events.lua"), r.stdout)

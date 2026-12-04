@@ -693,6 +693,43 @@ else
     echo "  - sketchybar no disponible; se omite"
 fi
 
+# rex/events.lua at login: LaunchAgent rendered from a template because the
+# rex binary lives inside Rex.app (path with spaces, per machine) and launchd
+# has no shell PATH. Rerun-safe: identical plist → only ensure it is loaded.
+REX_AGENT_LABEL="dev.barbat.rex-events"
+REX_AGENT="$HOME/Library/LaunchAgents/$REX_AGENT_LABEL.plist"
+REX_BIN="$(command -v rex || true)"
+if [[ "$PLATFORM" != "Darwin" ]]; then
+    :
+elif [[ -z "$REX_BIN" ]]; then
+    echo "  - rex no disponible; se omite $REX_AGENT_LABEL"
+else
+    rex_agent_new="$(sed -e "s|@REX_BIN@|$REX_BIN|g" -e "s|@DOTFILES@|$DOTFILES|g" -e "s|@HOME@|$HOME|g" \
+        "$DOTFILES/rex/$REX_AGENT_LABEL.plist.template")"
+    rex_agent_domain="gui/$(id -u)"
+    if [[ -f "$REX_AGENT" ]] && [[ "$(cat "$REX_AGENT")" == "$rex_agent_new" ]]; then
+        if launchctl print "$rex_agent_domain/$REX_AGENT_LABEL" &>/dev/null; then
+            echo "  ✓ $REX_AGENT_LABEL ya cargado"
+        else
+            run_or_plan "launchctl bootstrap $rex_agent_domain $REX_AGENT" launchctl bootstrap "$rex_agent_domain" "$REX_AGENT"
+        fi
+    elif [[ "$DRY_RUN" == true ]]; then
+        [[ -e "$REX_AGENT" ]] && echo "  → Would backup $REX_AGENT to $REX_AGENT.bak_${TIMESTAMP}"
+        echo "  → Would render $REX_AGENT (rex: $REX_BIN)"
+        echo "  → Would launchctl bootout/bootstrap $rex_agent_domain/$REX_AGENT_LABEL"
+    else
+        [[ -e "$REX_AGENT" ]] && cp "$REX_AGENT" "$REX_AGENT.bak_${TIMESTAMP}" && echo "  → Backup: $REX_AGENT.bak_${TIMESTAMP}"
+        mkdir -p "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"
+        printf '%s\n' "$rex_agent_new" >"$REX_AGENT.tmp.$$" && mv -f "$REX_AGENT.tmp.$$" "$REX_AGENT"
+        launchctl bootout "$rex_agent_domain/$REX_AGENT_LABEL" &>/dev/null || true
+        if launchctl bootstrap "$rex_agent_domain" "$REX_AGENT"; then
+            echo "  ✓ $REX_AGENT_LABEL cargado (log: ~/Library/Logs/rex-events.log)"
+        else
+            warn_service "$REX_AGENT_LABEL" "launchctl bootstrap $rex_agent_domain $REX_AGENT"
+        fi
+    fi
+fi
+
 # --- Apariencia macOS ---
 echo ""
 echo "🎨 Apariencia macOS"

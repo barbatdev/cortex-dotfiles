@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Rendered by install.sh (@REX_BIN@, @DOTFILES@, @HOME@). Runs rex/events.lua
+     against the server Rex.app owns; --autostart=false never starts a second
+     server, so with Rex down it exits and KeepAlive retries every 30 s. -->
+<plist version="1.0"><dict>
+  <key>Label</key><string>dev.barbat.rex-events</string>
+  <key>ProgramArguments</key><array>
+    <string>@REX_BIN@</string>
+    <string>--autostart=false</string>
+    <string>do</string>
+    <string>@DOTFILES@/rex/events.lua</string>
+    <string>--all</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>30</integer>
+  <key>StandardOutPath</key><string>@HOME@/Library/Logs/rex-events.log</string>
+  <key>StandardErrorPath</key><string>@HOME@/Library/Logs/rex-events.log</string>
+</dict></plist>
