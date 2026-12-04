@@ -264,15 +264,58 @@ local function labeled(win, label)
     end
   end
 end
+-- Side panes and their target widths in columns.
+local SIDE_WIDTH = { dock = 34, panel = 44 }
+-- Move the border of every side pane (dock, panel) in window_id back to its target width.
+-- resize_pane's ratio is relative to the split that holds the pane, so it is scaled by that split's
+-- share of the window width (rect[3]).
+local function pin_sides(session_id, window_id, cols)
+  if not cols then return end
+  local view = rex.session.view({})
+  local win
+  for _, w in ipairs(view.windows or {}) do if w.window_id == window_id then win = w end end
+  if not win then return end
+  local labels = {}
+  for _, l in ipairs(win.layers or {}) do
+    for _, b in ipairs(l.blocks or {}) do labels[b.block_id] = b.label end
+  end
+  local function edge(node, first)
+    while node.split do node = first and node.split.before or node.split.after end
+    return node
+  end
+  local function walk(node)
+    local s = node.split
+    if not s then return end
+    for _, side in ipairs({ "before", "after" }) do
+      local child = s[side]
+      local target = SIDE_WIDTH[labels[child.block_id or ""] or ""]
+      if s.direction == "horizontal" and child.block_id and target and node.rect then
+        local share = math.max(0.05, math.min(0.95, target / (node.rect[3] * cols)))
+        local other = side == "before" and edge(s.after, true) or edge(s.before, false)
+        rex.call("session.resize_pane", {
+          session_id = session_id, direction = "horizontal",
+          ratio = side == "before" and share or 1 - share,
+          before_block_id = side == "before" and child.block_id or other.block_id,
+          after_block_id = side == "before" and other.block_id or child.block_id,
+        })
+      end
+      walk(s[side])
+    end
+  end
+  walk(win.layers[1].layout)
+end
+-- Window width in cells: a leaf block's columns over its share of the window width (rect[3]).
+local function window_cols(win)
+  local leaf = win.layers[1].layout
+  while leaf.split do leaf = leaf.split.before end
+  local size = rex.block.call("com.superlogical.terminal", "size", { block_id = leaf.block_id })
+  return type(size) == "table" and size.columns and leaf.rect and leaf.rect[3] > 0 and size.columns / leaf.rect[3] or nil
+end
 -- Split a pane labeled label running command on side ("before" = left, "after" = right) of the whole
 -- window, ~target columns wide (spaces.dock_ratio), without taking focus.
 local function open_side(view, win, label, side, target, command)
   local root = win.layers[1].layout
-  -- Window width in cells: a leaf block's columns over its share of the window width (rect[3]).
-  local leaf = root
-  while leaf.split do leaf = leaf.split.before end
-  local size = rex.block.call("com.superlogical.terminal", "size", { block_id = leaf.block_id })
-  local cols = type(size) == "table" and size.columns and leaf.rect and leaf.rect[3] > 0 and size.columns / leaf.rect[3] or nil
+  local cols = window_cols(win)
   local ratio = spaces.dock_ratio(cols, target)
   local res, err = rex.session.new_split({
     anchor_id = root.split and root.split.split_id or root.block_id,
@@ -282,22 +325,21 @@ local function open_side(view, win, label, side, target, command)
       options = { command = command } }),
   })
   if not res then error(err, 0) end
-  -- With "Autobalance splits" on, the app evens out every pane right after a split opens and the
-  -- ratio above is lost. Move the new border back once the app has settled (it keeps dragged borders).
-  local edge = root
-  while edge.split do edge = side == "before" and edge.split.before or edge.split.after end
-  local new = res.block_ids[1]
+  -- With "Autobalance splits" on, the app evens out every pane right after a split opens, so this
+  -- ratio and the other side pane's width are lost. Pin both side panes once the app has settled.
   rex.exec({ "sleep", "0.4" }, { timeout = 2 })
-  rex.call("session.resize_pane", {
-    session_id = view.session_id, direction = "horizontal", ratio = side == "after" and 1 - ratio or ratio,
-    before_block_id = side == "before" and new or edge.block_id,
-    after_block_id = side == "before" and edge.block_id or new,
-  })
-  return { open = true, block = new }
+  -- Twice: moving an outer border changes the width of the split that holds an inner side pane.
+  pin_sides(view.session_id, win.window_id, cols)
+  pin_sides(view.session_id, win.window_id, cols)
+  return { open = true, block = res.block_ids[1] }
 end
-local function close_block(view, b)
+local function close_block(view, win, b)
+  local cols = window_cols(win)
   local _, err = rex.call("block.close", { session_id = view.session_id, block_id = b.block_id })
   if err then error(err, 0) end
+  -- Closing a pane rebalances the rest too ("Autobalance splits"); pin the other side pane.
+  rex.exec({ "sleep", "0.4" }, { timeout = 2 })
+  pin_sides(view.session_id, win.window_id, cols)
   return { open = false, block = b.block_id }
 end
 rex.action({
@@ -311,7 +353,7 @@ rex.action({
     local win = window_of(view, ctx and ctx.block_id)
     if not win then error("no window", 0) end
     local dock = labeled(win, "dock")
-    if dock then return close_block(view, dock) end
+    if dock then return close_block(view, win, dock) end
     return open_side(view, win, "dock", "before", 34, { "python3", script_path("dock.py") })
   end,
 })
@@ -332,7 +374,7 @@ rex.action({
     local win = window_of(view, ctx and ctx.block_id)
     if not win then error("no window", 0) end
     local panel = labeled(win, "panel")
-    if panel then return close_block(view, panel) end
+    if panel then return close_block(view, win, panel) end
     local dir = ctx and ctx.block_id and github.block_dir(ctx.block_id)
     if not dir then error("no repo: focus a terminal in a git repository", 0) end
     local root = github.repo_of(dir)
