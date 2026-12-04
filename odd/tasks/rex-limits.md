@@ -33,3 +33,4 @@ Explorar hasta dónde llega la personalización de Rex (terminal + multiplexor, 
 - L5 (usuario): "en orden del 1 al 3. Igualmente me gustaría armar un roadmap con pruebas, odd y un todo"
 - L6: T3 — `rex config check` falló con `rex.action: field "keywords" must be a string, got table` (un error tumba toda la config); corregido y cubierto por `LiveConfigTest`. 313 worktrees listados en ~1s.
 - L7: T4 — `rex/events.lua` + `rex/events_lib.lua`; RED: `module events_lib not found` y label `'shell' != 'events-repo'`. La zsh actual no emite OSC 7 en `cd` (solo llega `process_changed`), así que el test e2e emite OSC 7 explícito. GREEN: `python3 -m unittest tests/rex_test.py` → 9 tests OK.
+- L8: zsh no emitía OSC 7 → `terminal.pwd_changed` nunca llegaba en uso diario. Agregado hook `chpwd` en `zsh/zshrc` (solo con `$REX_BLOCK`); verificado en vivo: `cd` → label `cortex-dotfiles-rex`.
