@@ -22,7 +22,7 @@ Explorar hasta dónde llega la personalización de Rex (terminal + multiplexor, 
 - T2 (S5): roadmap ODD + pruebas — este documento, entrada en `odd/roadmap.md`, `tests/rex_test.py` (unittest; checks vivos se saltean sin rex). ✅
 - T3 (S2): acciones Lua con `rex.ui.pick` — selector de worktrees/proyectos que abre sesión con layout. Prueba: acción listada en `rex actions` e invocable no interactivamente. Commit 3a93a82. ✅
 - T4 (S3): handlers `rex.on` — reacción a cwd/fin de programa. Prueba: script `rex do` que dispara el evento y verifica el efecto. Commit ba90e93. ✅
-- T5 (S4): program status protocol desde agentes (Pi/Claude) hacia tabs de Rex. Prueba: emitir la secuencia y leer el estado con la API (`program_status`). Commit pendiente.
+- T5 (S4): program status protocol desde agentes (Pi/Claude) hacia tabs de Rex. Resuelto sin código: gentle-shell y Claude Code ya emiten OSC 7501 nativamente (ver L9). Commit COMMIT. ✅
 
 ## Log
 
@@ -34,3 +34,4 @@ Explorar hasta dónde llega la personalización de Rex (terminal + multiplexor, 
 - L6: T3 — `rex config check` falló con `rex.action: field "keywords" must be a string, got table` (un error tumba toda la config); corregido y cubierto por `LiveConfigTest`. 313 worktrees listados en ~1s.
 - L7: T4 — `rex/events.lua` + `rex/events_lib.lua`; RED: `module events_lib not found` y label `'shell' != 'events-repo'`. La zsh actual no emite OSC 7 en `cd` (solo llega `process_changed`), así que el test e2e emite OSC 7 explícito. GREEN: `python3 -m unittest tests/rex_test.py` → 9 tests OK.
 - L8: zsh no emitía OSC 7 → `terminal.pwd_changed` nunca llegaba en uso diario. Agregado hook `chpwd` en `zsh/zshrc` (solo con `$REX_BLOCK`); verificado en vivo: `cd` → label `cortex-dotfiles-rex`.
+- L9: T5 — `program_status` en vivo: gentle-shell reporta `app=gentle-shell state=working`; Claude Code reporta `app=claude-code state=done msg=<resumen>`. Un puente desde `agent-state` no sirve: Rex liga cada registro al proceso que lo escribe y descarta `working`/`blocked` al salir ese proceso o al volver el prompt (probado: Python vivo → registro presente; CLI que termina → vacío). Usuario eligió verificar Claude primero; puente descartado.
