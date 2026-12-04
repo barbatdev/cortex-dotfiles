@@ -109,6 +109,8 @@ Cada archivo que cambia queda con backup `*.bak-profiles-<fecha>`. Correrlo dos 
 1. Importar `rex/themes/refactoria` (generado desde `herdr/desktop/themes/refactoria.json`) en Rex: Settings → Themes → Import Theme.
 2. Correr `rex/appearance.sh`: selecciona ese theme y configura sidebar vertical, superficies teñidas, borde del pane activo en accent y panes inactivos atenuados. Rex aplica los cambios en vivo.
 
+Acción **Open Worktree** (`worktree_open`, `ctrl+a w` o paleta): lista los worktrees git bajo `~/dev` (`rex/worktrees.lua`) y abre una tab en el elegido. Sin interacción: `rex do worktree_open path=<dir>`.
+
 Los launchers `g*` usan una instancia nueva de Ghostty, heredan la config base explícitamente antes del overlay visual y esperan hasta que esa instancia se cierre para poder limpiar su config temporal. Los launchers `h*` requieren ejecutarse desde una shell externa a Herdr; una invocación realmente anidada se rechaza para proteger el workspace activo.
 
 ## Pilotos visuales locales aprobados

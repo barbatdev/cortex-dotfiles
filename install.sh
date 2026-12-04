@@ -27,6 +27,7 @@ MANAGED_LINKS=(
   "pi/themes/refactoria.json|$HOME/.pi/agent/themes/refactoria.json|all"
   "ghostty/config|$HOME/.config/ghostty/config|all"
   "rex/init.lua|$HOME/.config/rex/init.lua|all"
+  "rex/worktrees.lua|$HOME/.config/rex/worktrees.lua|all"
   "herdr/desktop/themes/refactoria.json|$HOME/.config/herdr-app/themes/refactoria.json|darwin"
   "herdr/desktop/layouts/refactoria.json|$HOME/.config/herdr-app/layouts/refactoria.json|darwin"
   "herdr/desktop/keys.json|$HOME/.config/herdr-app/keys.json|darwin"

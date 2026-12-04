@@ -36,3 +36,26 @@ rex.bind("ctrl+a>r", "client.config.reload")
 -- Ghostty bindings
 rex.bind("shift+cmd+z", "pane.zoom")
 rex.bind("ctrl+alt+=", "pane.balance")
+
+-- Worktree picker (rex/worktrees.lua). Pass path= to open without the picker.
+local worktrees = require("worktrees")
+rex.action({
+  name = "worktree_open",
+  title = "Open Worktree",
+  description = "Pick a git worktree under ~/dev and open a tab in it",
+  category = "Worktrees",
+  keywords = "git branch project",
+  args = { path = "string?" },
+  run = function(ctx, args)
+    local path = args.path
+    if not path then
+      local why
+      path, why = rex.ui.pick({ title = "Open worktree", items = worktrees.list() })
+      if not path then return { opened = false, reason = why } end
+    end
+    local _, err = worktrees.open(path)
+    if err then error(err, 0) end
+    return { opened = true, path = path }
+  end,
+})
+rex.bind("ctrl+a>w", "worktree_open")

@@ -62,5 +62,27 @@ class LiveConfigTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
 
 
+    def test_worktree_open_action_is_loaded(self):
+        result = subprocess.run(["rex", "actions"], capture_output=True, text=True)
+        self.assertRegex(result.stdout, r"worktree_open\s+Open Worktree\s+path\?")
+
+    def test_worktree_list_finds_this_worktree(self):
+        script = Path(os.environ.get("TMPDIR", "/tmp")) / "rex_worktree_list.lua"
+        script.write_text(
+            'package.path = "%s/?.lua;" .. package.path\n'
+            'local items = require("worktrees").list("%s")\n'
+            'local ids = {}\nfor _, i in ipairs(items) do ids[#ids + 1] = i.id end\n'
+            'print(rex.json.encode(ids))\n' % (REX, ROOT.parent)
+        )
+        result = subprocess.run(["rex", "do", str(script)], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(str(ROOT), json.loads(result.stdout))
+
+    def test_worktree_open_rejects_unknown_argument(self):
+        result = subprocess.run(["rex", "do", "worktree_open", "bogus=1"], capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('no argument named "bogus"', result.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
