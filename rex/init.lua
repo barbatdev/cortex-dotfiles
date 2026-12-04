@@ -27,8 +27,8 @@ rex.bind("ctrl+a>shift+n", "session.new")
 rex.bind("ctrl+a>shift+w", "session.rename")
 rex.bind("shift+f2", "session.rename")
 rex.bind("ctrl+a>shift+d", "session.close")
-rex.bind("ctrl+a>b", "client.sidebar.toggle")
 rex.bind("cmd+b", "client.sidebar.toggle")
+rex.bind("cmd+/", "client.sidebar.toggle")
 rex.bind("ctrl+a>s", "client.settings")
 rex.bind("ctrl+a>q", "client.visibility.toggle")
 rex.bind("ctrl+a>shift+/", "client.palette.toggle")
@@ -64,7 +64,9 @@ end
 --   cmd-alt-shift-right (pane.swap:right): pane.move.right
 --   cmd-alt-shift-up (pane.swap:up): pane.move.up
 --   cmd-alt-shift-down (pane.swap:down): pane.move.down
---   cmd-/ (app.help): Rex toggles the sidebar
+--   cmd-/ (app.help): Rex toggles the sidebar (bound explicitly above)
+--   ctrl-a b (layout.toggle:sidebar): dock_toggle, herdr's spaces/agents sidebar as a pane (rex/dock.py, T17);
+--     Rex's own sidebar stays on cmd+b and cmd+/
 --   cmd-shift-/ (app.help): macOS Help menu
 --   cmd-= (app.zoom_in): client.font.increase
 --   cmd-+ (app.zoom_in): client.font.increase
@@ -230,6 +232,57 @@ rex.action({
   end,
 })
 rex.bind("ctrl+a>g", "github_open")
+
+-- Dock (rex/dock.py, T17): herdr's left sidebar (brand / Espacios / Agentes) as a curses TUI in a
+-- pane on the left of the window (22%), opened without taking focus; toggling again closes it. The
+-- dock is the block labeled "dock"; dock.py is found next to the real path of this config file.
+local CONFIG_FILE = debug.getinfo(1, "S").source:gsub("^@", "")
+local function window_of(view, block_id)
+  for _, w in ipairs(view.windows or {}) do
+    for _, l in ipairs(w.layers or {}) do
+      for _, b in ipairs(l.blocks or {}) do
+        if b.block_id == block_id then return w end
+      end
+    end
+  end
+  for _, w in ipairs(view.windows or {}) do
+    if w.window_id == view.active_window_id then return w end
+  end
+end
+rex.action({
+  name = "dock_toggle",
+  title = "Toggle Dock",
+  description = "Open or close the Espacios / Agentes dock on the left of the current window",
+  category = "Agents",
+  keywords = "dock sidebar spaces agents herdr panel",
+  run = function(ctx)
+    local view = rex.session.view({})
+    local win = window_of(view, ctx and ctx.block_id)
+    if not win then error("no window", 0) end
+    for _, l in ipairs(win.layers or {}) do
+      for _, b in ipairs(l.blocks or {}) do
+        if b.label == "dock" then
+          local _, err = rex.call("block.close", { session_id = view.session_id, block_id = b.block_id })
+          if err then error(err, 0) end
+          return { open = false, block = b.block_id }
+        end
+      end
+    end
+    local real = rex.exec({ "realpath", CONFIG_FILE }, { timeout = 5 })
+    if not (real and real.ok) then error("cannot resolve " .. CONFIG_FILE, 0) end
+    local dock = real.stdout:gsub("%s+$", ""):gsub("[^/]*$", "") .. "dock.py"
+    local root = win.layers[1].layout
+    local res, err = rex.session.new_split({
+      anchor_id = root.split and root.split.split_id or root.block_id,
+      direction = "horizontal", side = "before", ratio = 0.22, focus = false,
+      layout = rex.layout.block({ flavor = "com.superlogical.terminal.shell", label = "dock",
+        options = { command = { "python3", dock } } }),
+    })
+    if not res then error(err, 0) end
+    return { open = true, block = res.block_ids[1] }
+  end,
+})
+rex.bind("ctrl+a>b", "dock_toggle")
 
 -- Agent jump (rex/agents.lua): pick a pane reporting program_status, blocked first.
 -- Pass block= to focus without the picker.

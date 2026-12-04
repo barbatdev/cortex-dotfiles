@@ -1,0 +1,203 @@
+"""Pure checks for the Rex dock (rex/dock.py, T17 in odd/tasks/rex-limits.md): parsing, render, keys.
+
+Run: python3 -B -m unittest tests/rex_dock_test.py
+No TTY or rex server needed; live checks are LiveDockTest in tests/rex_test.py.
+"""
+import json
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "rex"))
+import dock  # noqa: E402
+
+# What `rex do -e` prints for spaces.list() and agents.list() (rex/spaces.lua, rex/agents.lua items).
+SPACES_JSON = json.dumps([
+    {"id": "/dev/cortex", "title": "cortex", "subtitle": "main ↑1 ●", "icon": "folder"},
+    {"id": "/dev/cortex-a", "title": "├─ cortex-a", "subtitle": "feat/a", "icon": "branch"},
+    {"id": "/dev/cortex-b", "title": "└─ cortex-b", "subtitle": "detached", "icon": "branch"},
+    {"id": "/dev/infra", "title": "infra", "subtitle": "no git branch", "icon": "folder"},
+])
+AGENTS_JSON = json.dumps([
+    {"id": "b1", "title": "claude · blocked", "subtitle": "approve?"},
+    {"id": "b2", "title": "pi · working", "subtitle": "thinking"},
+    {"id": "b3", "title": "gentle-shell · done", "subtitle": "shell"},
+    {"id": "b4", "title": "claude · done", "subtitle": "ok"},
+    {"id": "b5", "title": "pi · done", "subtitle": "x"},
+    {"id": "b6", "title": "pi · idle", "subtitle": "old"},
+])
+
+
+def loaded():
+    state = dock.new_state()
+    state["data"]["spaces"] = dock.parse_spaces(SPACES_JSON)
+    state["data"]["agents"] = dock.parse_agents(AGENTS_JSON)
+    return state
+
+
+class ParseTest(unittest.TestCase):
+    def test_spaces_keep_lua_order_titles_and_kind(self):
+        spaces = dock.parse_spaces(SPACES_JSON)
+        self.assertEqual([s["id"] for s in spaces], ["/dev/cortex", "/dev/cortex-a", "/dev/cortex-b", "/dev/infra"])
+        self.assertEqual(spaces[0], {"id": "/dev/cortex", "title": "cortex", "subtitle": "main ↑1 ●", "main": True})
+        self.assertFalse(spaces[1]["main"])
+
+    def test_agents_split_app_and_state(self):
+        agents = dock.parse_agents(AGENTS_JSON)
+        self.assertEqual(agents[0], {"id": "b1", "app": "claude", "state": "blocked", "detail": "approve?"})
+        self.assertEqual(agents[2]["app"], "gentle-shell")
+
+    def test_empty_lua_table_is_an_empty_list(self):
+        # rex.json.encode({}) prints {} (no agents).
+        self.assertEqual(dock.parse_agents("{}"), [])
+        self.assertEqual(dock.parse_spaces("{}"), [])
+
+    def test_lua_command_requires_existing_modules_from_rex_dir(self):
+        argv = dock.lua_command("rex", "agents")
+        self.assertEqual(argv[:3], ["rex", "do", "-e"])
+        self.assertIn(json.dumps(dock.REX_DIR), argv[3])
+        self.assertIn('require("agents").list()', argv[3])
+        self.assertIn('require("spaces").list()', dock.lua_command("rex", "spaces")[3])
+
+    def test_fetch_reports_errors_instead_of_raising(self):
+        data, err = dock.fetch("/nonexistent/rex", "agents")
+        self.assertIsNone(data)
+        self.assertTrue(err)
+
+
+class RenderTest(unittest.TestCase):
+    def test_sections_top_to_bottom_without_github(self):
+        lines = dock.render(loaded(), 34, 30)
+        self.assertEqual(len(lines), 30)
+        self.assertEqual(lines[0], " RefactorIA")
+        self.assertTrue(lines[1].startswith("▍ Espacios"))
+        self.assertTrue(lines[1].endswith("4"))
+        agents_at = next(i for i, l in enumerate(lines) if "Agentes" in l)
+        self.assertGreater(agents_at, 1)
+        self.assertTrue(lines[agents_at].endswith("1 needs you · 1 running"))
+        self.assertFalse(any("GitHub" in l for l in lines))
+        self.assertTrue(lines[-1].startswith(" ⏎ open"))
+
+    def test_spaces_two_lines_worktrees_under_checkout(self):
+        lines = dock.render(loaded(), 34, 30)
+        self.assertEqual(lines[2:10], [
+            "▌ cortex", "  main ↑1 ●",
+            "  ├─ cortex-a", "  │   feat/a",
+            "  └─ cortex-b", "      detached",
+            "  infra", "  no git branch",
+        ])
+
+    def test_agents_needs_you_then_running_then_recent_with_glyph_and_word(self):
+        lines = dock.render(loaded(), 34, 30)
+        start = next(i for i, l in enumerate(lines) if "Agentes" in l) + 1
+        body = [l.rstrip() for l in lines[start:-1] if l.strip()]
+        self.assertEqual(body, [
+            " Needs you  1", "  ▲ claude               Needs you", "    approve?",
+            " Running  1", "  ◆ pi                     Working", "    thinking",
+            " Recent  3", "  ✓ gentle-shell              Done", "    shell",
+            "  ✓ claude                    Done", "    ok",
+            "  ✓ pi                        Done", "    x",
+        ])
+
+    def test_every_line_fits_the_width(self):
+        state = loaded()
+        state["data"]["spaces"][0]["title"] = "a-very-long-repository-name-that-overflows"
+        for width in (20, 34):
+            lines = dock.render(state, width, 30)
+            self.assertTrue(all(len(l) <= width for l in lines), lines)
+        self.assertIn("…", dock.render(state, 20, 30)[2])
+
+    def test_loading_and_error(self):
+        state = dock.new_state()
+        lines = dock.render(state, 34, 12)
+        self.assertTrue(lines[1].endswith("…"))
+        self.assertEqual(lines[2], "  …")
+        state["error"]["agents"] = "no server"
+        lines = dock.render(state, 34, 12)
+        at = next(i for i, l in enumerate(lines) if "Agentes" in l)
+        self.assertTrue(lines[at].endswith("?"))
+        self.assertEqual(lines[at + 1], "  ? no server")
+
+    def test_no_agents_is_all_quiet(self):
+        state = loaded()
+        state["data"]["agents"] = []
+        lines = dock.render(state, 34, 20)
+        self.assertTrue(any(l.startswith("  Agentes") and l.endswith("All quiet") for l in lines))
+
+    def test_many_spaces_scroll_to_keep_cursor_and_agents_visible(self):
+        state = loaded()
+        state["data"]["spaces"] = [{"id": "/s%d" % i, "title": "space-%03d" % i, "subtitle": "main", "main": True}
+                                   for i in range(300)]
+        state["cursor"]["spaces"] = 250
+        lines = dock.render(state, 34, 30)
+        self.assertEqual(len(lines), 30)
+        self.assertIn("▌ space-250", lines)
+        self.assertTrue(any("Needs you" in l for l in lines))
+
+    def test_selection_row_uses_selection_colors(self):
+        rows = dock.render_rows(loaded(), 34, 30)
+        self.assertEqual(rows[2]["bg"], "sel")
+        self.assertEqual(rows[4]["bg"], "surface")
+
+
+class KeysTest(unittest.TestCase):
+    def test_move_clamps_and_switches_section(self):
+        state = loaded()
+        state, eff = dock.reduce(state, "k")
+        self.assertEqual((state["cursor"]["spaces"], eff), (0, None))
+        for _ in range(9):
+            state, _ = dock.reduce(state, "j")
+        self.assertEqual(state["cursor"]["spaces"], 3)
+        state, _ = dock.reduce(state, "up")
+        self.assertEqual(state["cursor"]["spaces"], 2)
+        state, _ = dock.reduce(state, "tab")
+        self.assertEqual(state["focus"], 1)
+        state, _ = dock.reduce(state, "down")
+        self.assertEqual(state["cursor"]["agents"], 1)
+        state, _ = dock.reduce(state, "btab")
+        self.assertEqual(state["focus"], 0)
+        state, _ = dock.reduce(state, "btab")
+        self.assertEqual(state["focus"], 1)
+
+    def test_reduce_does_not_mutate_input(self):
+        state = loaded()
+        dock.reduce(state, "j")
+        self.assertEqual(state["cursor"]["spaces"], 0)
+
+    def test_enter_opens_space_or_jumps_to_agent(self):
+        state = loaded()
+        state, _ = dock.reduce(state, "j")
+        _, eff = dock.reduce(state, "enter")
+        self.assertEqual(eff, ("run", ["rex", "do", "space_open", "path=/dev/cortex-a"]))
+        state, _ = dock.reduce(state, "tab")
+        _, eff = dock.reduce(state, "enter")
+        self.assertEqual(eff, ("run", ["rex", "do", "agent_jump", "block=b1"]))
+
+    def test_enter_without_data_refresh_quit(self):
+        self.assertEqual(dock.reduce(dock.new_state(), "enter")[1], None)
+        self.assertEqual(dock.reduce(dock.new_state(), "r")[1], ("refresh",))
+        self.assertEqual(dock.reduce(dock.new_state(), "q")[1], ("quit",))
+
+    def test_clamp_after_list_shrinks(self):
+        state = loaded()
+        state["cursor"]["spaces"] = 3
+        state["data"]["spaces"] = state["data"]["spaces"][:1]
+        self.assertEqual(dock.clamp(state)["cursor"]["spaces"], 0)
+
+
+class ColorTest(unittest.TestCase):
+    def test_palette_follows_branding_roles(self):
+        self.assertEqual(dock.PALETTE["background"], "#0B0714")
+        self.assertEqual(dock.PALETTE["surface"], "#17102A")
+        self.assertEqual(dock.PALETTE["brand"], "#7127FF")
+        self.assertEqual((dock.PALETTE["blocked"], dock.PALETTE["working"], dock.PALETTE["done"]),
+                         ("#FFC857", "#8CC8FF", "#58E6A8"))
+
+    def test_nearest256_for_surfaces(self):
+        self.assertEqual(dock.nearest256("#000000"), 16)
+        self.assertEqual(dock.nearest256("#FFFFFF"), 231)
+        self.assertIn(dock.nearest256("#17102A"), range(16, 256))
+
+
+if __name__ == "__main__":
+    unittest.main()

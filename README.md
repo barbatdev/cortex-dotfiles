@@ -115,6 +115,8 @@ Acción **Open Space** (`space_open`, `ctrl+a shift+s` o paleta; port de herdr `
 
 Acción **GitHub** (`github_open`, `ctrl+a g`; port de herdr `refactoria-github`, `rex/github.lua`): del repo del pane enfocado elige sección PRs / Issues / CI / Inbox (cantidad y `●` si algo te necesita) y luego el ítem, que se abre en el navegador; un PR también puede hacer checkout en un worktree hermano `<repo>-pr-N` abierto en tab nueva. Datos vía `gh --json`; sin interacción de sección: `rex do github_open repo=<dir> section=prs`.
 
+Acción **Toggle Dock** (`dock_toggle`, `ctrl+a b`; el sidebar propio de Rex queda en `cmd+b`/`cmd+/`): abre o cierra a la izquierda de la window un pane con `rex/dock.py` (curses, paleta RefactorIA), el sidebar fijo de herdr con Espacios (`space_open`) y Agentes (Needs you / Running / Recent, `agent_jump`); j/k mueven, tab cambia de sección, enter abre/salta, r refresca, q sale. GitHub no va en el dock (en herdr es el panel derecho; `ctrl+a g`).
+
 Acción **Jump to Agent** (`agent_jump`, `b` en el modo `agents` o paleta): lista los panes de la sesión que reportan `program_status` (blocked primero, luego working y done; `rex/agents.lua`) y enfoca el elegido. Sin interacción: `rex do agent_jump block=<id>`.
 
 Modo **agents** (`ctrl+a a`, estilo Herdr): `h`/`j`/`k`/`l` mueven el foco entre panes, `b` corre `agent_jump`, `w` corre `worktree_open`; `escape`/`enter` salen.

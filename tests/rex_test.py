@@ -895,3 +895,58 @@ class LiveLaunchAgentTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("state = running", r.stdout)
         self.assertIn(str(REX / "events.lua"), r.stdout)
+
+
+@unittest.skipUnless(HAS_REX, "rex CLI not installed")
+class LiveDockTest(unittest.TestCase):
+    """T17 (S8): dock_toggle opens rex/dock.py (Espacios + Agentes) left of the current pane, and closes it."""
+
+    def blocks(self, window_id):
+        return [b for b in json.loads(subprocess.run(
+            ["rex", "block", "ls", "--json"], capture_output=True, text=True, check=True,
+        ).stdout)["blocks"] if b.get("window_id") == window_id]
+
+    def focused(self, window_id):
+        return rex_lua(self, "rex_dock_focus", """
+for _, w in ipairs(rex.session.view({}).windows) do
+  if w.window_id == rex.args.w then print(rex.json.encode({ id = w.focused_block_id })) end
+end
+""", "w=" + window_id)["id"]
+
+    def test_toggle_binding_and_sidebar_moved_to_cmd_slash(self):
+        keymap = subprocess.run(["rex", "keymap"], capture_output=True, text=True).stdout
+        rows = {tuple(re.split(r"\s{2,}", line)[:2]) for line in keymap.splitlines()}
+        self.assertIn(("ctrl+a b", "dock_toggle"), rows)
+        self.assertIn(("cmd+/", "client.sidebar.toggle"), rows)
+        actions = subprocess.run(["rex", "actions"], capture_output=True, text=True).stdout
+        self.assertRegex(actions, r"dock_toggle\s+Toggle Dock")
+
+    def test_dock_toggle_opens_then_closes_dock_pane(self):
+        win = json.loads(subprocess.run(
+            ["rex", "window", "new", "--focus=false", "--json"], capture_output=True, text=True, check=True,
+        ).stdout)
+        window_id = win.get("window_id") or win["window"]["window_id"]
+        self.addCleanup(subprocess.run, ["rex", "window", "close", window_id], capture_output=True)
+        shell = (win.get("block_ids") or win["window"]["block_ids"])[0]
+        env = {**os.environ, "REX_BLOCK": shell}
+        first = subprocess.run(["rex", "do", "dock_toggle"], capture_output=True, text=True, env=env)
+        self.assertEqual(first.returncode, 0, first.stderr)
+        docks = [b for b in self.blocks(window_id) if b["label"] == "dock"]
+        self.assertEqual(len(docks), 1, self.blocks(window_id))
+        self.assertEqual(json.loads(first.stdout), {"open": True, "block": docks[0]["block_id"]})
+        self.assertEqual(self.focused(window_id), shell)
+        screen = ""
+        for _ in range(10):
+            time.sleep(0.5)
+            screen = subprocess.run(["rex", "capture", "-b", docks[0]["block_id"]], capture_output=True, text=True).stdout
+            if "Espacios" in screen and "Agentes" in screen and "…" not in screen.splitlines()[1]:
+                break
+        self.assertIn("RefactorIA", screen)
+        self.assertIn("Espacios", screen)
+        self.assertIn("Agentes", screen)
+        self.assertNotIn("GitHub", screen)
+        self.assertRegex(screen, r"Espacios\s+\d+\n")  # spaces loaded from spaces.list()
+        second = subprocess.run(["rex", "do", "dock_toggle"], capture_output=True, text=True, env=env)
+        self.assertEqual(second.returncode, 0, second.stderr)
+        self.assertEqual(json.loads(second.stdout), {"open": False, "block": docks[0]["block_id"]})
+        self.assertEqual([b["block_id"] for b in self.blocks(window_id)], [shell])
