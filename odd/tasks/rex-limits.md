@@ -9,6 +9,7 @@ Explorar hasta dónde llega la personalización de Rex (terminal + multiplexor, 
 - S3 (usuario, elección): Eventos — `rex.on` reaccionando a cambios de cwd o fin de comandos, al estilo de los mods de agentes de Herdr.
 - S4 (usuario, elección): Program status protocol — que los agentes reporten working/blocked/done y se vea en las tabs, como `refactoria-agents`.
 - S5 (usuario, verbatim): "en orden del 1 al 3. Igualmente me gustaría armar un roadmap con pruebas, odd y un todo" — cada etapa con pruebas reproducibles.
+- S6 (usuario, verbatim): "hace 1 y 2 y después arrancamos con 3" — siendo 3: modo de teclas tipo herdr para navegar agentes (`rex.mode`); layouts de sesión prearmados (worktree + agente + logs); `rex.ui.pick` para saltar al agente bloqueado leyendo `program_status` de todos los panes.
 
 ## Descubrimientos
 
@@ -23,6 +24,9 @@ Explorar hasta dónde llega la personalización de Rex (terminal + multiplexor, 
 - T3 (S2): acciones Lua con `rex.ui.pick` — selector de worktrees/proyectos que abre sesión con layout. Prueba: acción listada en `rex actions` e invocable no interactivamente. Commit 3a93a82. ✅
 - T4 (S3): handlers `rex.on` — reacción a cwd/fin de programa. Prueba: script `rex do` que dispara el evento y verifica el efecto. Commit ba90e93. ✅
 - T5 (S4): program status protocol desde agentes (Pi/Claude) hacia tabs de Rex. Resuelto sin código: gentle-shell y Claude Code ya emiten OSC 7501 nativamente (ver L9). Commit 37f20a4. ✅
+- T6 (S6): acción `agent_jump` — `rex.ui.pick` sobre los panes con `program_status` (blocked primero, luego working/done), enfoca el elegido; `block=` para uso no interactivo. Prueba: live con un pane que reporta blocked. Commit pendiente.
+- T7 (S6): modo `agents` tipo herdr (`ctrl+a>a` entra; j/k/h/l foco, `b` salta al bloqueado vía T6, `w` worktree picker, escape sale). Prueba: `rex config check` + `rex keymap`. Commit pendiente.
+- T8 (S6): acción `dev_layout` — abre tab en un worktree con agente (claude o pi) a la izquierda y shell a la derecha; `path=`/`agent=` para uso no interactivo, integrada como paso opcional del picker de T3. Prueba: live, abre y verifica 2 bloques con cwd correcto. Commit pendiente.
 
 ## Log
 
