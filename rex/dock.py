@@ -359,12 +359,16 @@ class Colors:
             n = len(self.pairs) + 1
             self.curses.init_pair(n, *key)
             self.pairs[key] = n
-        return self.curses.color_pair(self.pairs[key]) | (self.curses.A_BOLD if bold else 0)
+        style = self.curses.A_BOLD if bold else 0
+        if bold == "underline":  # rex/panel.py's active tab
+            style |= self.curses.A_UNDERLINE
+        return self.curses.color_pair(self.pairs[key]) | style
 
 
-def draw(scr, curses, colors, state):
+def draw(scr, curses, colors, rows):
+    """Paint rows(width, height) (see row()); also used by rex/panel.py."""
     h, w = scr.getmaxyx()
-    for y, r in enumerate(render_rows(state, w, h)):
+    for y, r in enumerate(rows(w, h)):
         x = 0
         for text, fg, bold in r["segs"]:
             text = text[:max(0, w - x)]
@@ -412,7 +416,7 @@ def main(scr):
                 state["data"][section] = data
             state["error"][section] = err
             clamp(state)
-        draw(scr, curses, colors, state)
+        draw(scr, curses, colors, lambda w, h: render_rows(state, w, h))
         ch = scr.getch()
         if ch == -1:
             continue

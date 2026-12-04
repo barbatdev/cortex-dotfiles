@@ -704,7 +704,7 @@ class LiveGitHubTest(unittest.TestCase):
         self.assertRegex(actions, r"github_open\s+GitHub\s+repo\?.*section\?|github_open\s+GitHub\s+section\?.*repo\?")
         keymap = subprocess.run(["rex", "keymap"], capture_output=True, text=True).stdout
         rows = {tuple(re.split(r"\s{2,}", line)[:2]) for line in keymap.splitlines()}
-        self.assertIn(("ctrl+a g", "github_open"), rows)
+        self.assertNotIn(("ctrl+a g", "github_open"), rows)  # T18: ctrl+a g toggles the panel
 
     def test_collect_lists_open_prs_of_this_repo(self):
         if subprocess.run(["gh", "auth", "status"], capture_output=True).returncode != 0:
@@ -1001,3 +1001,73 @@ local s = require("spaces")
 print(rex.json.encode({ s.dock_ratio(200), s.dock_ratio(80), s.dock_ratio(400), s.dock_ratio(0) }))
 """)
         self.assertEqual(out, [0.17, 0.4, 0.12, 0.4])
+
+    def test_dock_ratio_takes_a_target_width(self):
+        out = rex_lua(self, "rex_dock_ratio_target", """
+local s = require("spaces")
+print(rex.json.encode({ s.dock_ratio(200, 44), s.dock_ratio(306, 44), s.dock_ratio(80, 44), s.dock_ratio(nil, 44) }))
+""")
+        self.assertEqual(out, [0.22, 0.14, 0.4, 0.4])
+
+
+@unittest.skipUnless(HAS_REX, "rex CLI not installed")
+class LivePanelTest(unittest.TestCase):
+    """T18 (S8): panel_toggle opens rex/panel.py (GitHub PRs / Issues / CI / Inbox) right of the window, and closes it."""
+
+    def blocks(self, window_id):
+        return [b for b in json.loads(subprocess.run(
+            ["rex", "block", "ls", "--json"], capture_output=True, text=True, check=True,
+        ).stdout)["blocks"] if b.get("window_id") == window_id]
+
+    def test_action_and_binding(self):
+        keymap = subprocess.run(["rex", "keymap"], capture_output=True, text=True).stdout
+        rows = {tuple(re.split(r"\s{2,}", line)[:2]) for line in keymap.splitlines()}
+        self.assertIn(("ctrl+a g", "panel_toggle"), rows)
+        actions = subprocess.run(["rex", "actions"], capture_output=True, text=True).stdout
+        self.assertRegex(actions, r"panel_toggle\s+Toggle GitHub Panel")
+        self.assertRegex(actions, r"github_open\s+GitHub")  # picker stays in the palette
+
+    def test_panel_toggle_opens_then_closes_panel_pane(self):
+        win = json.loads(subprocess.run(
+            ["rex", "window", "new", "--focus=false", "--cwd", str(ROOT), "--json"],
+            capture_output=True, text=True, check=True,
+        ).stdout)
+        window_id = win.get("window_id") or win["window"]["window_id"]
+        self.addCleanup(subprocess.run, ["rex", "window", "close", window_id], capture_output=True)
+        shell = (win.get("block_ids") or win["window"]["block_ids"])[0]
+        env = {**os.environ, "REX_BLOCK": shell}
+        for _ in range(20):  # the new shell reports its cwd after it starts
+            if rex_lua(self, "rex_panel_dir", 'print(rex.json.encode({ d = require("github").block_dir(rex.args.b) }))',
+                       "b=" + shell).get("d"):
+                break
+            time.sleep(0.25)
+        size = 'print(rex.json.encode(rex.block.call("com.superlogical.terminal", "size", { block_id = rex.args.b })))'
+        window_cols = rex_lua(self, "rex_panel_cols", size, "b=" + shell)["columns"]  # shell = whole window
+        first = subprocess.run(["rex", "do", "panel_toggle"], capture_output=True, text=True, env=env)
+        self.assertEqual(first.returncode, 0, first.stderr)
+        panels = [b for b in self.blocks(window_id) if b["label"] == "panel"]
+        self.assertEqual(len(panels), 1, self.blocks(window_id))
+        self.assertEqual(json.loads(first.stdout)["block"], panels[0]["block_id"])
+        self.assertTrue(json.loads(first.stdout)["open"])
+        screen = ""
+        for _ in range(10):
+            time.sleep(0.5)
+            screen = subprocess.run(["rex", "capture", "-b", panels[0]["block_id"]], capture_output=True, text=True).stdout
+            if "Inbox" in screen:
+                break
+        self.assertRegex(screen, r"PRs .*Issues .*CI .*Inbox ")
+        layout = rex_lua(self, "rex_panel_layout", """
+for _, w in ipairs(rex.session.view({}).windows) do
+  if w.window_id == rex.args.w then
+    local after = w.layers[1].layout.split.after
+    print(rex.json.encode({ block = after.block_id, share = after.rect[3] }))
+  end
+end
+""", "w=" + window_id)
+        self.assertEqual(layout["block"], panels[0]["block_id"])  # on the right
+        # ~44 columns: spaces.dock_ratio(cols, 44), capped at 0.4 for a hidden 80-column window.
+        self.assertAlmostEqual(layout["share"], max(0.12, min(0.4, 44 / window_cols)), delta=0.006)
+        second = subprocess.run(["rex", "do", "panel_toggle"], capture_output=True, text=True, env=env)
+        self.assertEqual(second.returncode, 0, second.stderr)
+        self.assertEqual(json.loads(second.stdout), {"open": False, "block": panels[0]["block_id"]})
+        self.assertEqual([b["block_id"] for b in self.blocks(window_id)], [shell])

@@ -266,11 +266,11 @@ function M.sessions(cache_path)
   return rows
 end
 
--- Split ratio that gives the dock ~34 columns of a window window_cols wide, within [0.12, 0.4]
--- (rounded to 2 decimals); unknown width (0/nil) gives 0.4.
-function M.dock_ratio(window_cols)
+-- Split ratio that gives a side pane ~target columns (default 34, the dock; the GitHub panel uses 44)
+-- of a window window_cols wide, within [0.12, 0.4] (rounded to 2 decimals); unknown width (0/nil) gives 0.4.
+function M.dock_ratio(window_cols, target)
   if not window_cols or window_cols <= 0 then return 0.4 end
-  local r = math.max(0.12, math.min(0.4, 34 / window_cols))
+  local r = math.max(0.12, math.min(0.4, (target or 34) / window_cols))
   return math.floor(r * 100 + 0.5) / 100
 end
 

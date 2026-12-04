@@ -67,6 +67,8 @@ end
 --   cmd-/ (app.help): Rex toggles the sidebar (bound explicitly above)
 --   ctrl-a b (layout.toggle:sidebar): dock_toggle, herdr's spaces/agents sidebar as a pane (rex/dock.py, T17);
 --     Rex's own sidebar stays on cmd+b and cmd+/
+--   ctrl-a g (refactoria-tabs.github): panel_toggle, herdr's right GitHub panel as a pane (rex/panel.py, T18);
+--     the github_open picker stays in the palette
 --   cmd-shift-/ (app.help): macOS Help menu
 --   cmd-= (app.zoom_in): client.font.increase
 --   cmd-+ (app.zoom_in): client.font.increase
@@ -231,7 +233,7 @@ rex.action({
     return { opened = true, url = url }
   end,
 })
-rex.bind("ctrl+a>g", "github_open")
+-- ctrl+a g toggles the GitHub panel (panel_toggle, below); this picker stays in the palette.
 
 -- Dock (rex/dock.py, T17): herdr's left sidebar (brand / Espacios / Agentes) as a curses TUI in a
 -- pane on the left of the window (~34 columns, spaces.dock_ratio), opened without taking focus; toggling again closes it. The
@@ -249,6 +251,44 @@ local function window_of(view, block_id)
     if w.window_id == view.active_window_id then return w end
   end
 end
+local function script_path(name)
+  local real = rex.exec({ "realpath", CONFIG_FILE }, { timeout = 5 })
+  if not (real and real.ok) then error("cannot resolve " .. CONFIG_FILE, 0) end
+  return real.stdout:gsub("%s+$", ""):gsub("[^/]*$", "") .. name
+end
+-- The block labeled label in win, if any.
+local function labeled(win, label)
+  for _, l in ipairs(win.layers or {}) do
+    for _, b in ipairs(l.blocks or {}) do
+      if b.label == label then return b end
+    end
+  end
+end
+-- Split a pane labeled label running command on side ("before" = left, "after" = right) of the whole
+-- window, ~target columns wide (spaces.dock_ratio), without taking focus.
+local function open_side(view, win, label, side, target, command)
+  local root = win.layers[1].layout
+  -- Window width in cells: a leaf block's columns over its share of the window width (rect[3]).
+  local leaf = root
+  while leaf.split do leaf = leaf.split.before end
+  local size = rex.block.call("com.superlogical.terminal", "size", { block_id = leaf.block_id })
+  local cols = type(size) == "table" and size.columns and leaf.rect and leaf.rect[3] > 0 and size.columns / leaf.rect[3] or nil
+  local ratio = spaces.dock_ratio(cols, target)
+  local res, err = rex.session.new_split({
+    anchor_id = root.split and root.split.split_id or root.block_id,
+    -- ratio is the share of the split's first ("before") child.
+    direction = "horizontal", side = side, ratio = side == "after" and 1 - ratio or ratio, focus = false,
+    layout = rex.layout.block({ flavor = "com.superlogical.terminal.shell", label = label,
+      options = { command = command } }),
+  })
+  if not res then error(err, 0) end
+  return { open = true, block = res.block_ids[1] }
+end
+local function close_block(view, b)
+  local _, err = rex.call("block.close", { session_id = view.session_id, block_id = b.block_id })
+  if err then error(err, 0) end
+  return { open = false, block = b.block_id }
+end
 rex.action({
   name = "dock_toggle",
   title = "Toggle Dock",
@@ -259,35 +299,36 @@ rex.action({
     local view = rex.session.view({})
     local win = window_of(view, ctx and ctx.block_id)
     if not win then error("no window", 0) end
-    for _, l in ipairs(win.layers or {}) do
-      for _, b in ipairs(l.blocks or {}) do
-        if b.label == "dock" then
-          local _, err = rex.call("block.close", { session_id = view.session_id, block_id = b.block_id })
-          if err then error(err, 0) end
-          return { open = false, block = b.block_id }
-        end
-      end
-    end
-    local real = rex.exec({ "realpath", CONFIG_FILE }, { timeout = 5 })
-    if not (real and real.ok) then error("cannot resolve " .. CONFIG_FILE, 0) end
-    local dock = real.stdout:gsub("%s+$", ""):gsub("[^/]*$", "") .. "dock.py"
-    local root = win.layers[1].layout
-    -- Window width in cells: a leaf block's columns over its share of the window width (rect[3]).
-    local leaf = root
-    while leaf.split do leaf = leaf.split.before end
-    local size = rex.block.call("com.superlogical.terminal", "size", { block_id = leaf.block_id })
-    local cols = type(size) == "table" and size.columns and leaf.rect and leaf.rect[3] > 0 and size.columns / leaf.rect[3] or nil
-    local res, err = rex.session.new_split({
-      anchor_id = root.split and root.split.split_id or root.block_id,
-      direction = "horizontal", side = "before", ratio = spaces.dock_ratio(cols), focus = false,
-      layout = rex.layout.block({ flavor = "com.superlogical.terminal.shell", label = "dock",
-        options = { command = { "python3", dock } } }),
-    })
-    if not res then error(err, 0) end
-    return { open = true, block = res.block_ids[1] }
+    local dock = labeled(win, "dock")
+    if dock then return close_block(view, dock) end
+    return open_side(view, win, "dock", "before", 34, { "python3", script_path("dock.py") })
   end,
 })
 rex.bind("ctrl+a>b", "dock_toggle")
+
+-- GitHub panel (rex/panel.py, T18): herdr's toggleable right panel (layouts/refactoria.json `panel`,
+-- refactoria-github) as a curses TUI with PRs / Issues / CI / Inbox tabs, ~44 columns on the right of the
+-- window, opened without taking focus; toggling again closes it. Repo = git toplevel of the focused
+-- pane's cwd, passed to panel.py; data comes from rex/github.lua.
+rex.action({
+  name = "panel_toggle",
+  title = "Toggle GitHub Panel",
+  description = "Open or close the GitHub panel (PRs / Issues / CI / Inbox) on the right of the current window",
+  category = "GitHub",
+  keywords = "github panel gh pull request pr issue ci inbox herdr",
+  run = function(ctx)
+    local view = rex.session.view({})
+    local win = window_of(view, ctx and ctx.block_id)
+    if not win then error("no window", 0) end
+    local panel = labeled(win, "panel")
+    if panel then return close_block(view, panel) end
+    local dir = ctx and ctx.block_id and github.block_dir(ctx.block_id)
+    if not dir then error("no repo: focus a terminal in a git repository", 0) end
+    local root = github.repo_of(dir)
+    return open_side(view, win, "panel", "after", 44, { "python3", script_path("panel.py"), root or dir })
+  end,
+})
+rex.bind("ctrl+a>g", "panel_toggle")
 
 -- Agent jump (rex/agents.lua): pick a pane reporting program_status, blocked first.
 -- Pass block= to focus without the picker.
