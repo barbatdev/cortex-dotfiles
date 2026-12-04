@@ -555,5 +555,103 @@ print(rex.json.encode(s.items({
         self.assertEqual(self.sessions(repo.name), [a["session_id"]])
 
 
+GH_PR = lambda **o: {**{
+    "number": 7, "title": "Add x", "url": "https://github.com/a/b/pull/7", "isDraft": False, "headRefName": "feat/x",
+    "author": {"login": "ana"}, "reviewDecision": "REVIEW_REQUIRED", "mergeable": "MERGEABLE",
+    "statusCheckRollup": [{"__typename": "CheckRun", "name": "t", "status": "COMPLETED", "conclusion": "SUCCESS"}],
+    "reviewRequests": [], "latestReviews": [],
+}, "url": "https://github.com/a/b/pull/%d" % o.get("number", 7), **o}
+GH_FAIL = [{"__typename": "CheckRun", "name": "t", "status": "COMPLETED", "conclusion": "FAILURE"},
+           {"__typename": "StatusContext", "context": "ci", "state": "PENDING"}]
+
+
+@unittest.skipUnless(HAS_REX, "rex CLI not installed")
+class LiveGitHubTest(unittest.TestCase):
+    """T13 (S7): github_open picks a section (PRs/Issues/CI/Inbox) then an item, from gh JSON (herdr refactoria-github)."""
+
+    def gh(self, name, body, data):
+        return rex_lua(self, name, 'local g = require("github")\nlocal d = rex.json.decode(rex.args.data)\n' + body,
+                       "--args", json.dumps({"data": json.dumps(data)}))
+
+    def test_installer_links_github_module(self):
+        self.assertIn('"rex/github.lua|$HOME/.config/rex/github.lua|all"', (ROOT / "install.sh").read_text())
+
+    def test_slug_reads_owner_and_name(self):
+        out = self.gh("rex_gh_slug", "print(rex.json.encode({g.slug(d[1]), g.slug(d[2]), g.slug(d[3]), g.slug(d[4]) or false}))",
+                      ["git@github.com:acme/app.git\n", "https://github.com/acme/app", "git@github-workdev:acme/app.git", "not a url"])
+        self.assertEqual(out, ["acme/app", "acme/app", "acme/app", False])
+
+    def test_pr_items_requested_then_mine_then_others_with_checks_and_review(self):
+        prs = [GH_PR(number=1, title="other"),
+               GH_PR(number=2, title="mine", author={"login": "jb"}, statusCheckRollup=GH_FAIL),
+               GH_PR(number=3, title="asks me", reviewRequests=[{"login": "jb"}], reviewDecision="APPROVED"),
+               GH_PR(number=4, title="draft", isDraft=True, statusCheckRollup=[]),
+               GH_PR(number=5, title="run", reviewDecision="CHANGES_REQUESTED", mergeable="CONFLICTING",
+                     statusCheckRollup=[GH_FAIL[1]])]
+        out = self.gh("rex_gh_prs", 'print(rex.json.encode(g.items(g.model({ prs = d }, "jb"), "prs")))', prs)
+        self.assertEqual(out, [
+            {"id": "https://github.com/a/b/pull/3", "title": "#3 asks me", "subtitle": "review requested · ana · 1/1 · Approved · ready to merge"},
+            {"id": "https://github.com/a/b/pull/2", "title": "#2 mine", "subtitle": "yours · jb · 1 failing · Awaiting review"},
+            {"id": "https://github.com/a/b/pull/1", "title": "#1 other", "subtitle": "ana · 1/1 · Awaiting review"},
+            {"id": "https://github.com/a/b/pull/4", "title": "#4 draft", "subtitle": "ana · No checks yet · Draft"},
+            {"id": "https://github.com/a/b/pull/5", "title": "#5 run", "subtitle": "ana · 1 running · Merge conflict"},
+        ])
+
+    def test_issue_run_and_inbox_items(self):
+        i = lambda n, labels=(): {"number": n, "title": "i%d" % n, "url": "u%d" % n, "author": {"login": "z"},
+                                  "labels": [{"name": l} for l in labels]}
+        run = lambda rid, status, conclusion, branch="main": {"databaseId": rid, "displayTitle": "Fix", "workflowName": "CI",
+                                                              "headBranch": branch, "status": status, "conclusion": conclusion, "url": "r%d" % rid}
+        note = lambda nid, reason, at, unread=True: {"id": nid, "reason": reason, "updated_at": at, "unread": unread,
+                                                     "subject": {"title": "t" + nid, "url": "https://api.github.com/repos/a/b/pulls/" + nid},
+                                                     "repository": {"full_name": "a/b", "html_url": "https://github.com/a/b"}}
+        data = {"assigned": [i(2, ["bug"])], "recent": [i(1), i(2, ["bug"]), i(3, ["docs", "x"])],
+                "runs": [run(9, "in_progress", ""), run(8, "completed", "failure"), run(7, "completed", "cancelled", "feat/y")],
+                "inbox": [note("1", "subscribed", "2026-11-27T10:00:00Z", False), note("2", "mention", "2026-11-26T10:00:00Z"),
+                          note("3", "review_requested", "2026-11-25T10:00:00Z")]}
+        out = self.gh("rex_gh_items", 'local m = g.model(d, "jb")\n'
+                      'print(rex.json.encode({ issues = g.items(m, "issues"), ci = g.items(m, "ci"), inbox = g.items(m, "inbox") }))', data)
+        self.assertEqual(out["issues"], [
+            {"id": "u2", "title": "#2 i2", "subtitle": "assigned · z · bug"},
+            {"id": "u1", "title": "#1 i1", "subtitle": "z"},
+            {"id": "u3", "title": "#3 i3", "subtitle": "z · docs, x"},
+        ])
+        self.assertEqual(out["ci"], [
+            {"id": "r9", "title": "Fix", "subtitle": "Running · CI · main"},
+            {"id": "r8", "title": "Fix", "subtitle": "Failed · CI · main"},
+            {"id": "r7", "title": "Fix", "subtitle": "Cancelled · CI · feat/y"},
+        ])
+        self.assertEqual(out["inbox"], [
+            {"id": "https://github.com/a/b/pull/3", "title": "t3", "subtitle": "● review · a/b"},
+            {"id": "https://github.com/a/b/pull/2", "title": "t2", "subtitle": "● mention · a/b"},
+            {"id": "https://github.com/a/b/pull/1", "title": "t1", "subtitle": "watching · a/b"},
+        ])
+
+    def test_sections_show_counts_and_attention_dot(self):
+        data = {"prs": [GH_PR(author={"login": "jb"}, statusCheckRollup=GH_FAIL)],
+                "assigned": [], "recent": [{"number": 1, "title": "t", "url": "u"}],
+                "runs": [{"databaseId": 2, "workflowName": "CI", "headBranch": "main", "status": "completed", "conclusion": "success", "url": "r"},
+                         {"databaseId": 1, "workflowName": "CI", "headBranch": "main", "status": "completed", "conclusion": "failure", "url": "r"}],
+                "inbox": None}
+        out = self.gh("rex_gh_sections", 'print(rex.json.encode(g.sections(g.model(d, "jb"))))', data)
+        self.assertEqual([(s["id"], s["title"]) for s in out],
+                         [("prs", "PRs  1  ●"), ("issues", "Issues  1"), ("ci", "CI  1"), ("inbox", "Inbox  ?")])
+
+    def test_github_open_action_and_binding_are_loaded(self):
+        actions = subprocess.run(["rex", "actions"], capture_output=True, text=True).stdout
+        self.assertRegex(actions, r"github_open\s+GitHub\s+repo\?.*section\?|github_open\s+GitHub\s+section\?.*repo\?")
+        keymap = subprocess.run(["rex", "keymap"], capture_output=True, text=True).stdout
+        rows = {tuple(re.split(r"\s{2,}", line)[:2]) for line in keymap.splitlines()}
+        self.assertIn(("ctrl+a g", "github_open"), rows)
+
+    def test_collect_lists_open_prs_of_this_repo(self):
+        if subprocess.run(["gh", "auth", "status"], capture_output=True).returncode != 0:
+            self.skipTest("gh not authenticated")
+        out = rex_lua(self, "rex_gh_collect", 'local g = require("github")\nlocal m = g.collect(rex.args.repo)\n'
+                      'print(rex.json.encode({ repo = m.repo, prs = g.items(m, "prs") }))', "repo=" + str(ROOT))
+        self.assertEqual(out["repo"], "barbatdev/cortex-dotfiles")
+        self.assertTrue(any(i["title"].startswith("#141 ") for i in out["prs"]), out["prs"])
+
+
 if __name__ == "__main__":
     unittest.main()

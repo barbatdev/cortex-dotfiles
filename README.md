@@ -113,6 +113,8 @@ Acción **Open Worktree** (`worktree_open`, `ctrl+a w` o paleta): lista los work
 
 Acción **Open Space** (`space_open`, `ctrl+a shift+s` o paleta; port de herdr `refactoria-spaces`): lista repos bajo `~/dev` con sus worktrees agrupados bajo el checkout principal (`├─`/`└─`), branch `↑ahead ↓behind` y `●` si hay cambios sin commitear (`rex/spaces.lua`); enfoca la sesión con el nombre de la carpeta o la crea ahí. Sin interacción: `rex do space_open path=<dir>`. Costo: un `git status` por worktree (~7s con ~280 worktrees).
 
+Acción **GitHub** (`github_open`, `ctrl+a g`; port de herdr `refactoria-github`, `rex/github.lua`): del repo del pane enfocado elige sección PRs / Issues / CI / Inbox (cantidad y `●` si algo te necesita) y luego el ítem, que se abre en el navegador; un PR también puede hacer checkout en un worktree hermano `<repo>-pr-N` abierto en tab nueva. Datos vía `gh --json`; sin interacción de sección: `rex do github_open repo=<dir> section=prs`.
+
 Acción **Jump to Agent** (`agent_jump`, `b` en el modo `agents` o paleta): lista los panes de la sesión que reportan `program_status` (blocked primero, luego working y done; `rex/agents.lua`) y enfoca el elegido. Sin interacción: `rex do agent_jump block=<id>`.
 
 Modo **agents** (`ctrl+a a`, estilo Herdr): `h`/`j`/`k`/`l` mueven el foco entre panes, `b` corre `agent_jump`, `w` corre `worktree_open`; `escape`/`enter` salen.

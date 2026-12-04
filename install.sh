@@ -30,6 +30,7 @@ MANAGED_LINKS=(
   "rex/worktrees.lua|$HOME/.config/rex/worktrees.lua|all"
   "rex/agents.lua|$HOME/.config/rex/agents.lua|all"
   "rex/spaces.lua|$HOME/.config/rex/spaces.lua|all"
+  "rex/github.lua|$HOME/.config/rex/github.lua|all"
   "herdr/desktop/themes/refactoria.json|$HOME/.config/herdr-app/themes/refactoria.json|darwin"
   "herdr/desktop/layouts/refactoria.json|$HOME/.config/herdr-app/layouts/refactoria.json|darwin"
   "herdr/desktop/keys.json|$HOME/.config/herdr-app/keys.json|darwin"

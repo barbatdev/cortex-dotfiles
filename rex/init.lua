@@ -81,7 +81,6 @@ end
 --   cmd-9 (tab.select:9): client.tab.goto
 --
 -- Herdr bindings without a Rex equivalent:
---   ctrl-a g (refactoria-tabs.github): GitHub picker pending (T13)
 --   cmd-shift-l (layout.switch): no layout presets action
 --   ctrl-1 (space.select:1): session.select needs a session_id (ctrl-1..9)
 --   ctrl-2 (space.select:2): idem
@@ -163,6 +162,55 @@ rex.action({
   end,
 })
 rex.bind("ctrl+a>shift+s", "space_open")
+
+-- GitHub picker (rex/github.lua, herdr refactoria-github, herdr's ctrl-a g): pick PRs / Issues / CI /
+-- Inbox (count + ● when something needs you), then an item to open in the browser; a PR can also be
+-- checked out into a sibling worktree opened in a new tab. Repo = git toplevel of the focused pane's
+-- cwd unless repo= is given; section= skips the first picker.
+local github = require("github")
+rex.action({
+  name = "github_open",
+  title = "GitHub",
+  description = "Pick a pull request, issue, CI run or notification of the active repo and open it",
+  category = "GitHub",
+  keywords = "github gh pull request pr issue ci actions inbox notifications",
+  args = { repo = "string?", section = "string?" },
+  run = function(ctx, args)
+    local dir = args.repo or (ctx and ctx.block_id and github.block_dir(ctx.block_id))
+    if not dir then error("no repo: pass repo= or focus a terminal in a git repository", 0) end
+    local m = github.collect(dir)
+    local section, why = args.section, nil
+    if not section then
+      section, why = rex.ui.pick({ title = "GitHub · " .. m.repo, items = github.sections(m) })
+      if not section then return { opened = false, reason = why } end
+    end
+    local items = github.items(m, section)
+    if #items == 0 then return { opened = false, reason = m.errors[section] or ("nothing in " .. section) } end
+    local url
+    url, why = rex.ui.pick({ title = "GitHub · " .. section, items = items })
+    if not url then return { opened = false, reason = why } end
+    local number = section == "prs" and url:match("/pull/(%d+)$")
+    if number then
+      local how
+      how, why = rex.ui.pick({ title = "PR #" .. number, items = {
+        { id = "browser", title = "Open in browser" },
+        { id = "worktree", title = "Check out into a worktree", subtitle = m.root .. "-pr-" .. number },
+      } })
+      if not how then return { opened = false, reason = why } end
+      if how == "worktree" then
+        local path, err = github.checkout_pr(m.root, number)
+        if not path then error(err, 0) end
+        local _, oerr = worktrees.open(path)
+        if oerr then error(oerr, 0) end
+        return { opened = true, path = path }
+      end
+    end
+    local ok, err = github.open_url(url)
+    if not ok then error(err, 0) end
+    return { opened = true, url = url }
+  end,
+})
+rex.bind("ctrl+a>g", "github_open")
 
 -- Agent jump (rex/agents.lua): pick a pane reporting program_status, blocked first.
 -- Pass block= to focus without the picker.
