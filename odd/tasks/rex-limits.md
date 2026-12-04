@@ -31,7 +31,7 @@ Explorar hasta dónde llega la personalización de Rex (terminal + multiplexor, 
 - T9 (S7): paridad de keybindings — cada binding `ctrl-a …` y `cmd-…` de `herdr/desktop/keys.json` mapeado a una acción nativa de Rex (o documentado como sin equivalente). Prueba: `rex keymap` contiene cada binding mapeado. Commit b3c400d. ✅
 - T10 (S7): navegación de agentes herdr — `ctrl+a>alt+j/k` y `cmd+]`/`cmd+[` siguiente/anterior agente, `ctrl+a>ctrl+1..9` agente N (orden de `agents.items`). Prueba: live con dos panes reportando estado. Commit b3c400d. ✅
 - T11 (S7): auto-nombre de tabs "Programa · contexto" (como refactoria-tabs T20) en `rex/events.lua`. Commit 4b2001a. ✅
-- T12 (S7): picker de espacios — repos con worktrees debajo, branch y ahead/behind/uncommitted, abre o enfoca sesión. Commit pendiente.
+- T12 (S7): picker de espacios — repos con worktrees debajo, branch y ahead/behind/uncommitted, abre o enfoca sesión. Commit fc6e411. ✅
 - T13 (S7): picker GitHub del repo activo — PRs/issues/CI vía `gh`, abre en navegador o worktree. Commit pendiente.
 
 ## Log
