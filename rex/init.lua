@@ -282,7 +282,18 @@ local function open_side(view, win, label, side, target, command)
       options = { command = command } }),
   })
   if not res then error(err, 0) end
-  return { open = true, block = res.block_ids[1] }
+  -- With "Autobalance splits" on, the app evens out every pane right after a split opens and the
+  -- ratio above is lost. Move the new border back once the app has settled (it keeps dragged borders).
+  local edge = root
+  while edge.split do edge = side == "before" and edge.split.before or edge.split.after end
+  local new = res.block_ids[1]
+  rex.exec({ "sleep", "0.4" }, { timeout = 2 })
+  rex.call("session.resize_pane", {
+    session_id = view.session_id, direction = "horizontal", ratio = side == "after" and 1 - ratio or ratio,
+    before_block_id = side == "before" and new or edge.block_id,
+    after_block_id = side == "before" and edge.block_id or new,
+  })
+  return { open = true, block = new }
 end
 local function close_block(view, b)
   local _, err = rex.call("block.close", { session_id = view.session_id, block_id = b.block_id })
