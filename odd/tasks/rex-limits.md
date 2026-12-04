@@ -28,8 +28,8 @@ Explorar hasta dónde llega la personalización de Rex (terminal + multiplexor, 
 - T6 (S6): acción `agent_jump` — `rex.ui.pick` sobre los panes con `program_status` (blocked primero, luego working/done), enfoca el elegido; `block=` para uso no interactivo. Prueba: live con un pane que reporta blocked. Commit 941fc25. ✅
 - T7 (S6): modo `agents` tipo herdr (`ctrl+a>a` entra; j/k/h/l foco, `b` salta al bloqueado vía T6, `w` worktree picker, escape sale). Prueba: `rex config check` + `rex keymap`. Commit 941fc25. ✅
 - T8 (S6): acción `dev_layout` — abre tab en un worktree con agente (claude o pi) a la izquierda y shell a la derecha; `path=`/`agent=` para uso no interactivo, integrada como paso opcional del picker de T3. Prueba: live, abre y verifica 2 bloques con cwd correcto. Commit 941fc25. ✅
-- T9 (S7): paridad de keybindings — cada binding `ctrl-a …` y `cmd-…` de `herdr/desktop/keys.json` mapeado a una acción nativa de Rex (o documentado como sin equivalente). Prueba: `rex keymap` contiene cada binding mapeado. Commit pendiente.
-- T10 (S7): navegación de agentes herdr — `ctrl+a>alt+j/k` y `cmd+]`/`cmd+[` siguiente/anterior agente, `ctrl+a>ctrl+1..9` agente N (orden de `agents.items`). Prueba: live con dos panes reportando estado. Commit pendiente.
+- T9 (S7): paridad de keybindings — cada binding `ctrl-a …` y `cmd-…` de `herdr/desktop/keys.json` mapeado a una acción nativa de Rex (o documentado como sin equivalente). Prueba: `rex keymap` contiene cada binding mapeado. Commit b3c400d. ✅
+- T10 (S7): navegación de agentes herdr — `ctrl+a>alt+j/k` y `cmd+]`/`cmd+[` siguiente/anterior agente, `ctrl+a>ctrl+1..9` agente N (orden de `agents.items`). Prueba: live con dos panes reportando estado. Commit b3c400d. ✅
 - T11 (S7): auto-nombre de tabs "Programa · contexto" (como refactoria-tabs T20) en `rex/events.lua`. Commit pendiente.
 - T12 (S7): picker de espacios — repos con worktrees debajo, branch y ahead/behind/uncommitted, abre o enfoca sesión. Commit pendiente.
 - T13 (S7): picker GitHub del repo activo — PRs/issues/CI vía `gh`, abre en navegador o worktree. Commit pendiente.
