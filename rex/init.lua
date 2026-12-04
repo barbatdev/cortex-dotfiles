@@ -139,6 +139,31 @@ rex.action({
 })
 rex.bind("ctrl+a>w", "worktree_open")
 
+-- Space picker (rex/spaces.lua, herdr refactoria-spaces): repos with their worktrees under the main
+-- checkout, branch ↑ahead ↓behind ● uncommitted. Focuses the session labeled with the folder name
+-- or creates it there. Pass path= to skip the picker.
+local spaces = require("spaces")
+rex.action({
+  name = "space_open",
+  title = "Open Space",
+  description = "Pick a repo or worktree under ~/dev and focus or create its session",
+  category = "Worktrees",
+  keywords = "space session git branch project worktree",
+  args = { path = "string?" },
+  run = function(ctx, args)
+    local path = args.path
+    if not path then
+      local why
+      path, why = rex.ui.pick({ title = "Open space", items = spaces.list() })
+      if not path then return { opened = false, reason = why } end
+    end
+    local res, err = spaces.open(path, ctx and ctx.client_id)
+    if not res then error(err, 0) end
+    return res
+  end,
+})
+rex.bind("ctrl+a>shift+s", "space_open")
+
 -- Agent jump (rex/agents.lua): pick a pane reporting program_status, blocked first.
 -- Pass block= to focus without the picker.
 local agents = require("agents")

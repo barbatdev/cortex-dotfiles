@@ -111,6 +111,8 @@ Cada archivo que cambia queda con backup `*.bak-profiles-<fecha>`. Correrlo dos 
 
 Acción **Open Worktree** (`worktree_open`, `ctrl+a w` o paleta): lista los worktrees git bajo `~/dev` (`rex/worktrees.lua`) y abre una tab en el elegido. Sin interacción: `rex do worktree_open path=<dir>`.
 
+Acción **Open Space** (`space_open`, `ctrl+a shift+s` o paleta; port de herdr `refactoria-spaces`): lista repos bajo `~/dev` con sus worktrees agrupados bajo el checkout principal (`├─`/`└─`), branch `↑ahead ↓behind` y `●` si hay cambios sin commitear (`rex/spaces.lua`); enfoca la sesión con el nombre de la carpeta o la crea ahí. Sin interacción: `rex do space_open path=<dir>`. Costo: un `git status` por worktree (~7s con ~280 worktrees).
+
 Acción **Jump to Agent** (`agent_jump`, `b` en el modo `agents` o paleta): lista los panes de la sesión que reportan `program_status` (blocked primero, luego working y done; `rex/agents.lua`) y enfoca el elegido. Sin interacción: `rex do agent_jump block=<id>`.
 
 Modo **agents** (`ctrl+a a`, estilo Herdr): `h`/`j`/`k`/`l` mueven el foco entre panes, `b` corre `agent_jump`, `w` corre `worktree_open`; `escape`/`enter` salen.

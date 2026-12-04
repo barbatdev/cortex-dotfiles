@@ -482,5 +482,78 @@ print(rex.json.encode(r))
         self.assertEqual(labels[mine_id], "my scratch")
 
 
+@unittest.skipUnless(HAS_REX, "rex CLI not installed")
+class LiveSpacesTest(unittest.TestCase):
+    """T12 (S7): space_open lists repos with their worktrees (herdr refactoria-spaces) and opens or focuses a session."""
+
+    def test_installer_links_spaces_module(self):
+        self.assertIn('"rex/spaces.lua|$HOME/.config/rex/spaces.lua|all"', (ROOT / "install.sh").read_text())
+
+    def test_parse_status_porcelain_v2(self):
+        out = rex_lua(self, "rex_spaces_parse", """
+local s = require("spaces")
+print(rex.json.encode({
+  s.parse_status("# branch.oid abc\\n# branch.head feat/x\\n# branch.upstream origin/feat/x\\n# branch.ab +2 -3\\n"
+    .. "1 .M N... 100644 100644 100644 a b f.txt\\n2 R. N... 100644 100644 100644 a b R100 n\\to\\n"
+    .. "u UU N... 1 2 3 4 a b c d m.txt\\n? new.txt\\n! ignored.txt\\n"),
+  s.parse_status("# branch.oid abc\\n# branch.head (detached)\\n"),
+}))
+""")
+        self.assertEqual(out, [
+            {"branch": "feat/x", "ahead": 2, "behind": 3, "dirty": 4},
+            {"ahead": 0, "behind": 0, "dirty": 0},
+        ])
+
+    def test_items_group_worktrees_under_main_checkout(self):
+        items = rex_lua(self, "rex_spaces_items", """
+local s = require("spaces")
+print(rex.json.encode(s.items({
+  { path = "/d/zeta-wt", main = "/d/zeta", git = { branch = "fix", ahead = 0, behind = 0, dirty = 0 } },
+  { path = "/d/zeta", main = "/d/zeta", git = { branch = "main", ahead = 0, behind = 2, dirty = 0 } },
+  { path = "/d/alpha", main = "/d/alpha", git = { branch = "main", ahead = 1, behind = 0, dirty = 3 } },
+  { path = "/d/zeta-a", main = "/d/zeta", git = { ahead = 0, behind = 0, dirty = 1 } },
+  { path = "/d/lost-wt", main = "/d/gone", git = nil },
+})))
+""")
+        self.assertEqual(items, [
+            {"id": "/d/alpha", "title": "alpha", "subtitle": "main ↑1 ●", "icon": "folder"},
+            {"id": "/d/lost-wt", "title": "lost-wt", "subtitle": "no git branch", "icon": "branch"},
+            {"id": "/d/zeta", "title": "zeta", "subtitle": "main ↓2", "icon": "folder"},
+            {"id": "/d/zeta-a", "title": "├─ zeta-a", "subtitle": "detached ●", "icon": "branch"},
+            {"id": "/d/zeta-wt", "title": "└─ zeta-wt", "subtitle": "fix", "icon": "branch"},
+        ])
+
+    def test_space_open_action_and_binding_are_loaded(self):
+        actions = subprocess.run(["rex", "actions"], capture_output=True, text=True).stdout
+        self.assertRegex(actions, r"space_open\s+Open Space\s+path\?")
+        keymap = subprocess.run(["rex", "keymap"], capture_output=True, text=True).stdout
+        rows = {tuple(re.split(r"\s{2,}", line)[:2]) for line in keymap.splitlines()}
+        for row in [("ctrl+a shift+s", "space_open"), ("ctrl+a shift+n", "session.new"),
+                    ("ctrl+a shift+w", "session.rename"), ("ctrl+a shift+d", "session.close")]:
+            self.assertIn(row, rows)
+
+    def sessions(self, label):
+        out = json.loads(subprocess.run(["rex", "ls", "--json"], capture_output=True, text=True, check=True).stdout)
+        items = out if isinstance(out, list) else out.get("sessions") or []
+        return [s["session_id"] for s in items if s.get("label") == label]
+
+    def test_space_open_creates_then_focuses_same_session(self):
+        repo = Path(tempfile.mkdtemp(prefix="rexspace-"))
+        self.addCleanup(shutil.rmtree, repo, True)
+        subprocess.run(["git", "init", "-q", str(repo)], check=True)
+        me = json.loads(subprocess.run(["rex", "whoami", "--json"], capture_output=True, text=True).stdout)["session_id"]
+        self.addCleanup(rex_lua, self, "rex_spaces_back", 'require("spaces").select(rex.args.id)\nprint("null")\n', "id=" + me)
+        self.addCleanup(lambda: [subprocess.run(["rex", "kill", s], capture_output=True) for s in self.sessions(repo.name)])
+        first = subprocess.run(["rex", "do", "space_open", "path=" + str(repo)], capture_output=True, text=True)
+        self.assertEqual(first.returncode, 0, first.stderr)
+        second = subprocess.run(["rex", "do", "space_open", "path=" + str(repo)], capture_output=True, text=True)
+        self.assertEqual(second.returncode, 0, second.stderr)
+        a, b = json.loads(first.stdout), json.loads(second.stdout)
+        self.assertEqual((a["created"], b["created"]), (True, False))
+        self.assertEqual(a["session_id"], b["session_id"])
+        self.assertNotEqual(a["session_id"], me)
+        self.assertEqual(self.sessions(repo.name), [a["session_id"]])
+
+
 if __name__ == "__main__":
     unittest.main()
