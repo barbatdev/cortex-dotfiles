@@ -196,4 +196,44 @@ function M.plan_renames(o)
   return { renames = renames, last = last }
 end
 
+-- Persist exact applied names, not inferred patterns: a fresh watcher must distinguish
+-- its predecessor's labels from personal labels. Each session has its own file.
+function M.state_path(sid)
+  local home = os.getenv("XDG_STATE_HOME")
+  if not home or home == "" then home = (os.getenv("HOME") or ".") .. "/.local/state" end
+  local key = tostring(sid):gsub(".", function(c) return ("%02x"):format(c:byte()) end)
+  return home .. "/cortex/rex-tabs/" .. key .. ".json"
+end
+
+function M.read_names(sid)
+  local f = io.open(M.state_path(sid), "r")
+  if not f then return {} end
+  local text = f:read("*a")
+  f:close()
+  local ok, data = pcall(rex.json.decode, text)
+  if not ok or type(data) ~= "table" or data.version ~= 1 or type(data.names) ~= "table" then return {} end
+  local names = {}
+  for id, name in pairs(data.names) do
+    if type(id) == "string" and type(name) == "string" then names[id] = name end
+  end
+  return names
+end
+
+function M.write_names(sid, names)
+  local path = M.state_path(sid)
+  local ok, text = pcall(rex.json.encode, { version = 1, names = names })
+  if not ok then return nil, text end
+  local r = rex.exec({ "mkdir", "-p", path:match("^(.*)/[^/]*$") }, { timeout = 2 })
+  if not r or r.code ~= 0 then return nil, "cannot create tab state directory" end
+  local tmp = ("%s.%d-%s-%d.tmp"):format(path, os.time(), tostring({}):match("%x+$") or "", math.random(1, 1e9))
+  local f, err = io.open(tmp, "w")
+  if not f then return nil, err end
+  local wrote, write_err = f:write(text)
+  local closed, close_err = f:close()
+  if not wrote or not closed then os.remove(tmp); return nil, write_err or close_err end
+  local renamed, rename_err = os.rename(tmp, path)
+  if not renamed then os.remove(tmp) end
+  return renamed, rename_err
+end
+
 return M

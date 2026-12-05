@@ -36,7 +36,10 @@ end)
 
 -- Window auto-naming ---------------------------------------------------------------------
 
-local last = {} -- window_id -> name this script set (herdr's stored record)
+local function save_names(sid, last)
+  local ok, err = tabs.write_names(sid, last)
+  if not ok then print("rex tab ownership: " .. tostring(err)) end
+end
 
 -- pane describes one terminal block for tabs.plan_renames.
 local function pane(b, focused)
@@ -62,8 +65,11 @@ end
 
 local function name_windows(sid)
   local view = rex.call("session.view", { session_id = sid })
-  local windows = {}
+  if not view or type(view.windows) ~= "table" then return end
+  local last = tabs.read_names(sid)
+  local windows, live = {}, {}
   for _, w in ipairs(view and view.windows or {}) do
+    live[w.window_id] = true
     local panes = {}
     for _, layer in ipairs(w.layers or {}) do
       for _, b in ipairs(layer.blocks or {}) do
@@ -75,9 +81,18 @@ local function name_windows(sid)
     end
     windows[#windows + 1] = { id = w.window_id, label = w.label, panes = panes }
   end
-  for _, r in ipairs(tabs.plan_renames{ windows = windows, last = last }.renames) do
-    pcall(rex.call, "session.set_window_label", { session_id = sid, window_id = r.id, label = r.name })
+  local proposed = {}
+  for id, name in pairs(last) do proposed[id] = name end
+  for id in pairs(last) do if not live[id] then last[id] = nil end end
+  -- The planner updates its table eagerly; only commit ownership after Rex accepts a label.
+  for _, r in ipairs(tabs.plan_renames{ windows = windows, last = proposed }.renames) do
+    local ok, result = pcall(rex.call, "session.set_window_label", { session_id = sid, window_id = r.id, label = r.name })
+    if ok and result ~= nil and result ~= false then
+      last[r.id] = r.name
+      save_names(sid, last)
+    end
   end
+  save_names(sid, last)
 end
 
 -- Titles and processes change in bursts (spinners): name once, half a second after the last.
@@ -92,7 +107,13 @@ for _, ev in ipairs({ "terminal.pwd_changed", "terminal.title_changed", "termina
                       "terminal.program_status_changed", "window_created" }) do
   rex.on(ev, schedule)
 end
-rex.on("window_closed", function(_, ev) last[ev.window_id] = nil end)
+rex.on("window_closed", function(ctx, ev)
+  if not ctx.session_id then return end
+  local last = tabs.read_names(ctx.session_id)
+  last[ev.window_id] = nil
+  save_names(ctx.session_id, last)
+  schedule(ctx)
+end)
 
 if rex.session_id then name_windows(rex.session_id) end
 
