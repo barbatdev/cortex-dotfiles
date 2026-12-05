@@ -27,8 +27,8 @@ rex.bind("ctrl+a>shift+n", "session.new")
 rex.bind("ctrl+a>shift+w", "session.rename")
 rex.bind("shift+f2", "session.rename")
 rex.bind("ctrl+a>shift+d", "session.close")
-rex.bind("ctrl+a>b", "client.sidebar.toggle")
 rex.bind("cmd+b", "client.sidebar.toggle")
+rex.bind("cmd+/", "client.sidebar.toggle")
 rex.bind("ctrl+a>s", "client.settings")
 rex.bind("ctrl+a>q", "client.visibility.toggle")
 rex.bind("ctrl+a>shift+/", "client.palette.toggle")
@@ -64,7 +64,11 @@ end
 --   cmd-alt-shift-right (pane.swap:right): pane.move.right
 --   cmd-alt-shift-up (pane.swap:up): pane.move.up
 --   cmd-alt-shift-down (pane.swap:down): pane.move.down
---   cmd-/ (app.help): Rex toggles the sidebar
+--   cmd-/ (app.help): Rex toggles the sidebar (bound explicitly above)
+--   ctrl-a b (layout.toggle:sidebar): dock_toggle, herdr's spaces/agents sidebar as a pane (rex/dock.py, T17);
+--     Rex's own sidebar stays on cmd+b and cmd+/
+--   ctrl-a g (refactoria-tabs.github): panel_toggle, herdr's right GitHub panel as a pane (rex/panel.py, T18);
+--     the github_open picker stays in the palette
 --   cmd-shift-/ (app.help): macOS Help menu
 --   cmd-= (app.zoom_in): client.font.increase
 --   cmd-+ (app.zoom_in): client.font.increase
@@ -229,7 +233,182 @@ rex.action({
     return { opened = true, url = url }
   end,
 })
-rex.bind("ctrl+a>g", "github_open")
+-- ctrl+a g toggles the GitHub panel (panel_toggle, below); this picker stays in the palette.
+
+-- Dock (rex/dock.py, T17/T20): herdr's left sidebar (brand / Espacios / Agentes) as a curses TUI in a
+-- pane on the left of the window (~34 columns, spaces.dock_ratio), opened without taking focus; toggling again closes it. The
+-- dock is the block labeled "dock"; dock.py is found next to the real path of this config file.
+local CONFIG_FILE = debug.getinfo(1, "S").source:gsub("^@", "")
+local function window_of(view, block_id)
+  for _, w in ipairs(view.windows or {}) do
+    for _, l in ipairs(w.layers or {}) do
+      for _, b in ipairs(l.blocks or {}) do
+        if b.block_id == block_id then return w end
+      end
+    end
+  end
+  for _, w in ipairs(view.windows or {}) do
+    if w.window_id == view.active_window_id then return w end
+  end
+end
+local function script_path(name)
+  local real = rex.exec({ "realpath", CONFIG_FILE }, { timeout = 5 })
+  if not (real and real.ok) then error("cannot resolve " .. CONFIG_FILE, 0) end
+  return real.stdout:gsub("%s+$", ""):gsub("[^/]*$", "") .. name
+end
+-- The block labeled label in win, if any.
+local function labeled(win, label)
+  for _, l in ipairs(win.layers or {}) do
+    for _, b in ipairs(l.blocks or {}) do
+      if b.label == label then return b end
+    end
+  end
+end
+-- Side panes and their target widths in columns.
+local SIDE_WIDTH = { dock = 34, panel = 44 }
+-- Move the border of every side pane (dock, panel) in window_id back to its target width.
+-- resize_pane's ratio is relative to the split that holds the pane, so it is scaled by that split's
+-- share of the window width (rect[3]).
+local function pin_sides(session_id, window_id, cols)
+  if not cols then return end
+  local view = rex.session.view({})
+  local win
+  for _, w in ipairs(view.windows or {}) do if w.window_id == window_id then win = w end end
+  if not win then return end
+  local labels = {}
+  for _, l in ipairs(win.layers or {}) do
+    for _, b in ipairs(l.blocks or {}) do labels[b.block_id] = b.label end
+  end
+  local function edge(node, first)
+    while node.split do node = first and node.split.before or node.split.after end
+    return node
+  end
+  local function walk(node)
+    local s = node.split
+    if not s then return end
+    for _, side in ipairs({ "before", "after" }) do
+      local child = s[side]
+      local target = SIDE_WIDTH[labels[child.block_id or ""] or ""]
+      if s.direction == "horizontal" and child.block_id and target and node.rect then
+        local share = math.min(0.95, spaces.dock_ratio(cols, target) / node.rect[3])
+        local other = side == "before" and edge(s.after, true) or edge(s.before, false)
+        rex.call("session.resize_pane", {
+          session_id = session_id, direction = "horizontal",
+          ratio = side == "before" and share or 1 - share,
+          before_block_id = side == "before" and child.block_id or other.block_id,
+          after_block_id = side == "before" and other.block_id or child.block_id,
+        })
+      end
+      walk(s[side])
+    end
+  end
+  walk(win.layers[1].layout)
+end
+-- Window width in cells: a leaf block's columns over its share of the window width (rect[3]).
+local function window_cols(win)
+  local leaf = win.layers[1].layout
+  while leaf.split do leaf = leaf.split.before end
+  local size = rex.block.call("com.superlogical.terminal", "size", { block_id = leaf.block_id })
+  return type(size) == "table" and size.columns and leaf.rect and leaf.rect[3] > 0 and size.columns / leaf.rect[3] or nil
+end
+-- Split a pane labeled label running command on side ("before" = left, "after" = right) of the whole
+-- window, ~target columns wide (spaces.dock_ratio), without taking focus.
+local function open_side(view, win, label, side, target, command)
+  local root = win.layers[1].layout
+  local cols = window_cols(win)
+  local ratio = spaces.dock_ratio(cols, target)
+  local res, err = rex.session.new_split({
+    anchor_id = root.split and root.split.split_id or root.block_id,
+    -- ratio is the share of the split's first ("before") child.
+    direction = "horizontal", side = side, ratio = side == "after" and 1 - ratio or ratio, focus = false,
+    layout = rex.layout.block({ flavor = "com.superlogical.terminal.shell", label = label,
+      options = { command = command } }),
+  })
+  if not res then error(err, 0) end
+  -- With "Autobalance splits" on, the app evens out every pane right after a split opens, so this
+  -- ratio and the other side pane's width are lost. Pin both side panes once the app has settled.
+  rex.exec({ "sleep", "0.4" }, { timeout = 2 })
+  -- Twice: moving an outer border changes the width of the split that holds an inner side pane.
+  pin_sides(view.session_id, win.window_id, cols)
+  pin_sides(view.session_id, win.window_id, cols)
+  return { open = true, block = res.block_ids[1] }
+end
+local function close_block(view, win, b)
+  local cols = window_cols(win)
+  local _, err = rex.call("block.close", { session_id = view.session_id, block_id = b.block_id })
+  if err then error(err, 0) end
+  -- Closing a pane rebalances the rest too ("Autobalance splits"); pin the other side pane.
+  rex.exec({ "sleep", "0.4" }, { timeout = 2 })
+  pin_sides(view.session_id, win.window_id, cols)
+  return { open = false, block = b.block_id }
+end
+-- The dock replaces Rex's own sidebar (T20, L32): opening it hides the sidebar, closing it shows it
+-- again only if the dock was the one that hid it. Clients only offer client.sidebar.toggle (no set),
+-- so the current state is read first from the app's defaults (Workspace.sidebarCollapsed, updated
+-- live by the toggle) and the toggle is sent only when the state differs.
+local SIDEBAR_DEFAULTS = { "defaults", "read", "com.superlogical.rex", "Workspace.sidebarCollapsed" }
+local dock_hid_sidebar = false
+local function sidebar_collapsed()
+  local r = rex.exec(SIDEBAR_DEFAULTS, { timeout = 5 })
+  return r and r.ok and r.stdout:match("^%s*1") ~= nil
+end
+local function set_sidebar_collapsed(collapsed)
+  if sidebar_collapsed() == collapsed then return false end
+  for _, c in ipairs((rex.call("client.list", {}) or {}).clients or {}) do
+    if c.info and c.info.kind == "app" and c.connection_state == "connected" then
+      -- The setting is app-wide: one toggle from one app client flips it.
+      return rex.call("client.perform", { client_id = c.client_id, action = "client.sidebar.toggle", args = {} }) ~= nil
+    end
+  end
+  return false
+end
+rex.action({
+  name = "dock_toggle",
+  title = "Toggle Dock",
+  description = "Open or close the Espacios / Agentes dock on the left of the current window",
+  category = "Agents",
+  keywords = "dock sidebar spaces agents herdr panel",
+  run = function(ctx)
+    local view = rex.session.view({})
+    local win = window_of(view, ctx and ctx.block_id)
+    if not win then error("no window", 0) end
+    local dock = labeled(win, "dock")
+    if dock then
+      local res = close_block(view, win, dock)
+      if dock_hid_sidebar then set_sidebar_collapsed(false) end
+      dock_hid_sidebar = false
+      return res
+    end
+    local res = open_side(view, win, "dock", "before", 34, { "python3", script_path("dock.py") })
+    dock_hid_sidebar = set_sidebar_collapsed(true) or dock_hid_sidebar
+    return res
+  end,
+})
+rex.bind("ctrl+a>b", "dock_toggle")
+
+-- GitHub panel (rex/panel.py, T18): herdr's toggleable right panel (layouts/refactoria.json `panel`,
+-- refactoria-github) as a curses TUI with PRs / Issues / CI / Inbox tabs, ~44 columns on the right of the
+-- window, opened without taking focus; toggling again closes it. Repo = git toplevel of the focused
+-- pane's cwd, passed to panel.py; data comes from rex/github.lua.
+rex.action({
+  name = "panel_toggle",
+  title = "Toggle GitHub Panel",
+  description = "Open or close the GitHub panel (PRs / Issues / CI / Inbox) on the right of the current window",
+  category = "GitHub",
+  keywords = "github panel gh pull request pr issue ci inbox herdr",
+  run = function(ctx)
+    local view = rex.session.view({})
+    local win = window_of(view, ctx and ctx.block_id)
+    if not win then error("no window", 0) end
+    local panel = labeled(win, "panel")
+    if panel then return close_block(view, win, panel) end
+    local dir = ctx and ctx.block_id and github.block_dir(ctx.block_id)
+    if not dir then error("no repo: focus a terminal in a git repository", 0) end
+    local root = github.repo_of(dir)
+    return open_side(view, win, "panel", "after", 44, { "python3", script_path("panel.py"), root or dir })
+  end,
+})
+rex.bind("ctrl+a>g", "panel_toggle")
 
 -- Agent jump (rex/agents.lua): pick a pane reporting program_status, blocked first.
 -- Pass block= to focus without the picker.

@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "chosen": "01-split-roles.html",
+  "handoffs": {
+    "01-split-roles.html": {
+      "status": "implemented",
+      "queued": false,
+      "sentAt": "2026-12-04T16:05:22.239Z",
+      "startedAt": null,
+      "implementedAt": "2026-12-04T16:13:30.113Z",
+      "feature": "odd/tasks/rex-limits.md",
+      "note": "Implementado en rex/dock.py (curses) + sidebar nativo de Rex oculto mientras el dock está abierto. Rex no expone URL loopback: verificado con captura de pantalla."
+    }
+  }
+}
