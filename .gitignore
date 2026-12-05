@@ -5,6 +5,10 @@ local/env.zsh
 .DS_Store
 **/.DS_Store
 
+# Python: caché y bytecode generado
+__pycache__/
+*.py[cod]
+
 # Backups
 *.bak
 *.backup
