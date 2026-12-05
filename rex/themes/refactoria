@@ -1,0 +1,24 @@
+# RefactorIA palette for Rex, generated from herdr/desktop/themes/refactoria.json.
+# Import in Rex: Settings > Themes > Import Theme.
+background = #0B0714
+foreground = #FFFFFF
+cursor-color = #FFB547
+cursor-text = #0B0714
+selection-background = #7127FF
+selection-foreground = #FFFFFF
+palette = 0=#0B0714
+palette = 1=#FF6B8A
+palette = 2=#58E6A8
+palette = 3=#FFC857
+palette = 4=#8CC8FF
+palette = 5=#C7A6FF
+palette = 6=#66E6E6
+palette = 7=#FFFFFF
+palette = 8=#8F839D
+palette = 9=#FF9CB0
+palette = 10=#8FF0C3
+palette = 11=#FFD98A
+palette = 12=#B8DDFF
+palette = 13=#E1CFFF
+palette = 14=#A8F2F2
+palette = 15=#FFFFFF
