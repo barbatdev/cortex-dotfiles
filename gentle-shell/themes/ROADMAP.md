@@ -51,6 +51,7 @@ Requisito de las etapas 3 y 4.
 
 - [ ] **Bug:** un cambio en cualquier archivo de la carpeta de themes reinicia la escena activa. Comparar el código de la escena por contenido y no por puntero.
 - [ ] **Bug:** las formas translúcidas que se superponen muestran recuadros. Hoy obliga a dibujar la barba como una sola forma y las aristas como un solo trazo.
+- [ ] **Accesibilidad:** el texto de la cabecera de las tablas en la conversación es un gris fijo (`#525252`) en todos los themes oscuros, cerca de 2,4:1 sobre el fondo. No sale del theme ni pasa por la corrección de contraste de la app. Asignar `table_head_foreground` desde el color `muted` del theme en `apply_theme` (`crates/app/src/shared/ui.rs`).
 - [ ] **Eventos de la sesión en `g.app`:** mensajes, tools en curso y terminadas, fallos, subagentes, con su peso en tokens.
 - [ ] **Que el preview simule una conversación,** para revisar los estados sin la copia demo.
 
