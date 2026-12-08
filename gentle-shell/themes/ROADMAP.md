@@ -23,7 +23,20 @@ La app mide lo que tarda cada frame de la escena y baja los fps si se pasa: hast
 
 - El tope es 3 ms y no 8: la comunidad usa máquinas y modos distintos, y con 3 ms el theme va fluido también en Smooth.
 - Hoy quedan 1,3 ms de margen con el grafo lleno. Toda función nueva tiene que entrar en ese margen, pagar su costo abaratando otra cosa, o ir en una variante aparte.
-- El preview mide solo el cálculo de la escena. Falta medir el costo real en la app (CPU, GPU y batería) antes de publicar: ver etapa 1.
+- El preview mide solo el cálculo de la escena. El costo en la app se mide con `bench.sh`, que corre una copia aislada de Gentle Shell por theme.
+
+Primera medición (una corrida por theme, una sola máquina, sin ver la ventana; orientativa):
+
+| Theme | Modo | CPU, de un núcleo |
+|---|---|---|
+| Studio (sin escena) | Fluid | 0,4 a 1,2% |
+| RefactorIA Live | Fluid | 11,8% |
+| RefactorIA Live (demo, ciclo completo) | Fluid | 11,5% |
+| Aurora | Fluid | 10,2% |
+| Koi Pond | Fluid | 8,8% |
+| RefactorIA Live (demo, ciclo completo) | Smooth | 5,3% |
+
+Falta medir GPU y batería, y repetirlo en una máquina modesta: ver etapa 1.
 - Con la ventana inactiva o sin foco la app detiene la escena, así que el costo solo corre mientras se usa.
 
 ## Etapa 0: cerrar la base
@@ -37,7 +50,7 @@ Seguimiento en el issue #147.
 
 ## Etapa 1: publicarlo a la comunidad
 
-- [ ] Medir el costo real en la app: CPU, GPU y batería con el theme activo contra un theme sin escena, en una máquina modesta además de la de desarrollo.
+- [ ] Medir el costo real en la app. Hecho: CPU en la máquina de desarrollo (`bench.sh`, ver presupuesto). Falta: GPU y batería, y una máquina modesta.
 - [ ] Probar en los modos Smooth, Calm y Fluid, con ventana chica y con movimiento reducido.
 - [ ] Empaquetar como `.gentletheme` (el botón de compartir de la app) y publicarlo con un link.
 - [ ] Decidir dónde vive: hoy está en dotfiles personales. Un theme oficial pide un repo de la organización RefactorIA.
