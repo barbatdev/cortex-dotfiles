@@ -43,7 +43,7 @@ Falta medir GPU y batería, y repetirlo en una máquina modesta: ver etapa 1.
 
 Seguimiento en el issue #147.
 
-- [ ] Probar una compactación real (`/compact`) con el theme normal.
+- [x] Probar una compactación real (`/compact`) con el theme normal. Probado por el autor en la app: la secuencia completa se dispara.
 - [ ] Subir la rama y abrir el PR.
 - [ ] Revisar en uso diario la intensidad de la onda de luz, la inclinación de la barba y las motas.
 - [ ] Decidir si el motto y el polvo se quedan después de una semana de uso.
