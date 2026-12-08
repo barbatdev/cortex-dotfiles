@@ -1,10 +1,15 @@
 // RefactorIA Live. The scene is the state of the conversation:
 //   beard  = identity: always there, moved only by the wind;
-//   graph  = the context window: it grows and tangles as the context fills,
-//            and a compaction refactors it back into a clean structure;
+//   graph  = the context: its size is the tokens held, its shape how full the
+//            window is; a compaction folds it into its root and rebuilds it clean;
+//   wind   = the work: one wind moves the beard, the dust and the motes of light
+//            it carries off the beard; it picks up while tokens come in;
 //   spark  = the one amber accent (DS: about 2% of any piece);
 //   motto  = the signature, typed once.
 // DS rules: violet-black and quiet, nothing bounces or spins, light carries the feedback.
+// Engine note: translucent paths that overlap show their bounding boxes in the app,
+// so the beard is one path, the edges are one path, and everything else is
+// rects, circles and glows.
 const DEMO = false;   // install.sh --demo builds a copy with true: it plays every state in 60 s
 const VIOLET = '#7127ff', VLIGHT = '#a477ff', LAV = '#c7a6ff', SPARK = '#ffb547', INK = '#f2effa';
 const MOTTO = '> Modernize with engineering judgment. No hype.', ACCENT_AT = 40;
@@ -66,6 +71,13 @@ function appState(g, t) {
 let last = -1, ctx = .15, size = .15, gather = 0, rebuilt = -99;
 let seenC = 0, compAt = -99;
 let cur = 0, nxt = 0, prog = 0, hops = 0;
+let windX = 0, pulseT = 0, act = 0, lastTok = null;   // wind travelled, pulse clock, activity
+
+// Points on the lower beard where motes of light come loose.
+const TIPS = [];
+for (let i = 0; i < BEARD.length; i += 2) if (BEARD[i + 1] > .6 && (i / 2) % 5 === 0) TIPS.push(BEARD[i], BEARD[i + 1]);
+const ND = 90, NM = 16;
+
 
 // The spark's next stop: one of the three nearest shown nodes it hasn't just visited.
 function pickNext(from, t) {
@@ -97,10 +109,15 @@ SCENES['refactoria-live'] = {
     const raw = t - last, jump = last < 0 || raw < 0 || raw > 1, dt = clamp(raw, 0, .1); last = t;
     const ease = r => jump ? 1 : 1 - Math.exp(-r * dt);     // frame-rate independent; snaps after a gap
 
+    // ---------- state
     ctx = lerp(ctx, A.context == null ? .15 : A.context, ease(1.5));
     // How much there is, apart from how full the window is: a 1M window at 11%
     // already holds 110k tokens, and the graph should show that.
     size = lerp(size, A.tokens == null ? ctx : Math.max(ctx, 1 - Math.exp(-A.tokens / 150000)), ease(1.5));
+    // Activity: tokens coming in mean the agent is working; it fades in a few seconds.
+    if (A.tokens != null && lastTok != null && A.tokens > lastTok && !jump) act = Math.min(1, act + .5);
+    lastTok = A.tokens;
+    act *= Math.exp(-dt / 5);
     if (A.compacting) compAt = t;
     if (A.compactions !== seenC) {
       // Only a compaction seen running counts: a tab switch also changes the count.
@@ -108,45 +125,79 @@ SCENES['refactoria-live'] = {
       seenC = A.compactions;
     }
     gather = lerp(gather, A.compacting ? 1 : 0, ease(2));
-    // the reward (glow-lg): it rises in a second and fades over a few, never a flash
-    const since = t - rebuilt, glowUp = since < 12 ? smoothstep(0, 1.2, since) * Math.exp(-since * .45) * 1.6 : 0;
+    const since = t - rebuilt, s2 = since - 1.4;
+    // the reward (glow-lg): it reaches the beard after the wave, rises in a second and fades
+    const glowUp = s2 > 0 && s2 < 12 ? smoothstep(0, 1.2, s2) * Math.exp(-s2 * .45) * 1.6 : 0;
+
+    // One wind for everything: slow gusts, stronger while the agent works, still while compacting.
+    const gust = (.6 + .4 * noise(t * .11, 3)) * (1 - .7 * gather) + .35 * act;
+    if (jump) { windX = t; pulseT = t; }
+    windX += dt * (.5 + gust);
+    pulseT += dt * (1 + 1.5 * act);
 
     const bh = Math.min(H * .58, W * .46), bx = W * .82 - bh * .3885, by = H * .5 - bh * .5;
-    const cx = W * .82, cy = H * .5;
+    const cx = W * .82, cy = H * .5, rx = W * NODES[0].u, ry = H * NODES[0].v;
 
-    // --- light: two slow violet orbs, and the beard's own breath
+    // ---------- light
     g.glow(W * (.1 + .04 * noise(1, t * .03)), H * (.3 + .06 * noise(2, t * .025)), Math.max(W, H) * .32, VIOLET, .1 + .07 * ctx);
     g.glow(cx + W * .03 * noise(3, t * .03), cy + bh * .2 * Math.sin(t * .12), bh * .75, VIOLET, .14 + .04 * Math.sin(t * .35) + .2 * gather);
     if (glowUp > .01) g.glow(cx, cy, bh * .8, VIOLET, .3 * glowUp);
+    if (since > 0 && since < 2.6) {                          // the refactor's wave: light from the root to the beard
+      const k = since / 2.6, e = k * k * (3 - 2 * k);
+      g.glow(lerp(rx, cx, e), lerp(ry, cy, e), H * .3, VLIGHT, .16 * Math.sin(k * Math.PI));
+    }
 
-    // --- the beard: every point leans with the wind, more the lower and the
-    // further out it is; the moustache line stays put.
-    const amp = bh * .028 * (.6 + .4 * noise(t * .11, 3));
+    // ---------- dust: three depths of braille-sized dots on the wind
+    const spanX = W + 40;
+    for (let i = 0; i < ND; i++) {
+      const d = hash(i, 21), sz = 1 + 1.8 * d;
+      const x = W + 20 - (hash(i, 22) * spanX + windX * (8 + 40 * d)) % spanX;
+      const y = (hash(i, 23) * H + 14 * noise(i, t * .05) + windX * (1 + 3 * d)) % H;
+      const a = (.07 + .2 * d) * (.6 + .4 * Math.sin(t * (.3 + hash(i, 24)) + i));
+      g.rect(x, y, sz, sz, i % 45 === 7 ? SPARK : d > .6 ? LAV : VLIGHT, a, sz / 2);
+    }
+
+    // ---------- the beard: every point leans with the wind, more the lower and
+    // the further out it is; the moustache line stays put.
+    const amp = bh * .028 * gust, lean = (gust - .6) * 1.4;
     const wx = (x, y) => {
       const low = smoothstep(.34, 1, y), tip = y < .34 ? smoothstep(.3, 0, y) * .45 : 0;
-      return (low * low + tip) * amp * (noise(x * 3 + t * .35, y * 2.2 - t * .22) * 1.3 + .5 * Math.sin(t * .5 + y * 3));
+      return (low * low + tip) * amp * (noise(x * 3 + t * .35, y * 2.2 - t * .22) * 1.3 + .5 * Math.sin(t * .5 + y * 3) - lean);
     };
-    const shape = (pts, p) => {
-      for (let i = 0; i < pts.length; i += 2) {
-        const x = pts[i], y = pts[i + 1], px = bx + x * bh + wx(x, y), py = by + y * bh;
-        i ? p.lineTo(px, py) : p.moveTo(px, py);
-      }
-      return p.close();
-    };
-    shape(MARK, g.path()).fillGradient(180, '#e1cfff', VIOLET, .4 + .1 * ctx + .1 * glowUp);
-
-    // --- the graph. Its size follows the tokens held. How full the window is
-    // sets its shape: a clean tree up to half, tangling from there, restless and
-    // lighting amber where the spark lands past 80%.
-    const shown = .1 + .9 * size, mess = smoothstep(.5, .95, ctx), hot = smoothstep(.8, .92, ctx), fold = gather * .55;
-    for (let i = 0; i < NN; i++) {
-      const n = NODES[i];
-      const grow = smoothstep(0, .25, t - rebuilt - n.layer * .12);            // rebuilt layer by layer
-      n.a = smoothstep(0, .05, shown - i / NN) * grow * (1 - .7 * gather);
-      n.x = lerp(W * n.u + (5 + 50 * mess) * noise(n.ph, t * .04) + 5 * hot * noise(n.ph, t * .7), cx, fold);
-      n.y = lerp(H * n.v + (5 + 40 * mess) * noise(n.ph + 7, t * .04) + 5 * hot * noise(n.ph + 7, t * .7), cy, fold);
-      n.lit *= Math.exp(-dt * 2.5);
+    const mark = g.path();
+    for (let i = 0; i < MARK.length; i += 2) {
+      const x = MARK[i], y = MARK[i + 1], px = bx + x * bh + wx(x, y), py = by + y * bh;
+      i ? mark.lineTo(px, py) : mark.moveTo(px, py);
     }
+    mark.close().fillGradient(180, '#e1cfff', VIOLET, .4 + .1 * ctx + .1 * glowUp);
+
+    // motes: specks of light the wind takes off the beard and carries toward the graph
+    const nt = TIPS.length / 2;
+    for (let i = 0; i < NM; i++) {
+      const per = 7 + 6 * hash(i, 31), u = t / per + hash(i, 32), k = u - Math.floor(u);
+      const tip = Math.floor(hash(i, Math.floor(u)) * nt) * 2, tx = TIPS[tip], ty = TIPS[tip + 1];
+      const far = W * (.14 + .2 * hash(i, 33)) * k * (.5 + gust);
+      const x = bx + tx * bh + wx(tx, ty) - far;
+      const y = by + ty * bh + 30 * k * k + 18 * noise(i * 7, t * .3) * k;
+      g.circle(x, y, 1 + .8 * hash(i, 34), INK, .4 * Math.sin(Math.min(1, k * 1.15) * Math.PI) * (1 - gather));
+    }
+
+    // ---------- the graph. Its size follows the tokens held. How full the window
+    // is sets its shape: a clean tree up to half, tangling from there, restless
+    // and lighting amber where the spark lands past 80%. A compaction folds it
+    // into its root; then it grows back layer by layer.
+    const shown = .1 + .9 * size, mess = smoothstep(.5, .95, ctx), hot = smoothstep(.8, .92, ctx), fold = gather * .88;
+    for (let i = 0; i < NN; i++) {
+      const n = NODES[i], was = n.a;
+      const grow = smoothstep(0, .3, since - n.layer * .14);
+      n.a = smoothstep(0, .05, shown - i / NN) * grow * (i ? 1 - .6 * gather : 1);
+      if (was < .5 && n.a >= .5 && !jump) n.lit = 1;                           // a node comes into focus
+      n.x = lerp(W * n.u + (5 + 50 * mess) * noise(n.ph, t * .04) + 5 * hot * noise(n.ph, t * .7), rx, i ? fold : 0);
+      n.y = lerp(H * n.v + (5 + 40 * mess) * noise(n.ph + 7, t * .04) + 5 * hot * noise(n.ph + 7, t * .7), ry, i ? fold : 0);
+      n.lit *= Math.exp(-dt * 2.2);
+    }
+    // the root is the session: it breathes, brightens with work, and holds everything while compacting
+    g.glow(NODES[0].x, NODES[0].y, 26 + 30 * gather, VIOLET, .2 + .06 * Math.sin(t * .8) + .2 * act + .3 * gather);
     const links = g.path();
     for (let i = 1; i < NN; i++) {
       const n = NODES[i];
@@ -154,21 +205,23 @@ SCENES['refactoria-live'] = {
       const p = NODES[n.parent];
       edge(links, p, n, -.1, n.a);
       if (n.far !== n.parent) edge(links, n, NODES[n.far], .22, n.a * NODES[n.far].a * smoothstep(n.farAt, n.farAt + .12, ctx));
-      if (hash(i, 8) < .3 + .5 * ctx) {                                        // a data pulse toward the root
-        const k = (t * (.2 + .2 * hash(i, 9)) + hash(i, 10)) % 1;
+      if (hash(i, 8) < .3 + .4 * ctx + .3 * act) {                             // a data pulse toward the root
+        const k = (pulseT * (.2 + .2 * hash(i, 9)) + hash(i, 10)) % 1;
         g.circle(lerp(n.x, p.x, k), lerp(n.y, p.y, k), 1.5, LAV, .6 * n.a * Math.sin(k * Math.PI));
       }
     }
-    links.stroke(VLIGHT, .26 * (1 - .7 * gather), 1);
+    links.stroke(VLIGHT, .26 * (1 - .5 * gather), 1);
     for (let i = 0; i < NN; i++) {
       const n = NODES[i];
       if (n.a < .01) continue;
-      g.circle(n.x, n.y, n.r + 3, VIOLET, (.16 + .4 * n.lit) * n.a);
-      g.circle(n.x, n.y, n.r, n.lit > .2 ? (hot > .5 ? SPARK : INK) : LAV, (.5 + .5 * n.lit) * n.a);
+      const r = i ? n.r : 3.4;
+      if (n.lit > .3) g.glow(n.x, n.y, 12, hot > .5 ? SPARK : VLIGHT, .3 * n.lit * n.a);
+      g.circle(n.x, n.y, r + 3, VIOLET, (.16 + .4 * n.lit) * n.a);
+      g.circle(n.x, n.y, r, n.lit > .2 ? (hot > .5 ? SPARK : INK) : LAV, (.5 + .5 * n.lit) * n.a);
     }
 
-    // --- the spark: hops between neighbours, quicker as the context fills
-    prog += dt / (3 - 1.4 * ctx);
+    // ---------- the spark: hops between neighbours, quicker as the context fills
+    prog += dt / (3 - 1.4 * ctx) * (1 + .6 * act);
     if (prog >= 1 || NODES[nxt].a < .3) {
       prog = 0; hops++;
       if (NODES[nxt].a >= .3) cur = nxt; else if (NODES[cur].a < .3) cur = 0;
@@ -180,7 +233,7 @@ SCENES['refactoria-live'] = {
     g.glow(lerp(a.x, b.x, e), lerp(a.y, b.y, e), 18, SPARK, .4 * sa);
     g.circle(lerp(a.x, b.x, e), lerp(a.y, b.y, e), 2, SPARK, sa);
 
-    // --- the motto: typed once, then only the amber cursor blinks
+    // ---------- the motto: typed once, then only the amber cursor blinks
     const sz = Math.max(11, Math.min(13, W / 100)), cw = sz * .6;
     const n = Math.floor(clamp((t - 1) / 3.2, 0, 1) * MOTTO.length), mx = W * .04, my = H * .965;
     if (n > 0) {
