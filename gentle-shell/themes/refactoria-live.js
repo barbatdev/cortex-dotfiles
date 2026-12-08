@@ -5,7 +5,7 @@
 //   spark  = the one amber accent (DS: about 2% of any piece);
 //   motto  = the signature, typed once.
 // DS rules: violet-black and quiet, nothing bounces or spins, light carries the feedback.
-const DEMO = false;   // dev.sh builds a copy with true: it plays every state in 60 s
+const DEMO = false;   // install.sh --demo builds a copy with true: it plays every state in 60 s
 const VIOLET = '#7127ff', VLIGHT = '#a477ff', LAV = '#c7a6ff', SPARK = '#ffb547', INK = '#f2effa';
 const MOTTO = '> Modernize with engineering judgment. No hype.', ACCENT_AT = 40;
 const expo = k => k >= 1 ? 1 : 1 - Math.pow(2, -10 * k);
