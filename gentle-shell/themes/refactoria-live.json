@@ -37,8 +37,8 @@
     "gauge.warning": "warning",
     "gauge.error": "error",
     "gauge.empty": "borderSubtle",
-    "gauge.filled": "\u2588",
-    "gauge.emptyGlyph": "\u2591"
+    "gauge.filled": "█",
+    "gauge.emptyGlyph": "░"
   },
   "colors": {
     "accent": "textAccent",

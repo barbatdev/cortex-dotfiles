@@ -56,7 +56,7 @@ Seguimiento en el issue #147.
 - [ ] Decidir dónde vive: hoy está en dotfiles personales. Un theme oficial pide un repo de la organización RefactorIA.
 - [ ] Definir la licencia de uso de la marca (la barba) dentro del theme.
 - [ ] Versionar el theme y llevar un registro de cambios.
-- [ ] Unificar los colores con el theme de terminal (`pi/themes/refactoria.json`) desde una sola fuente: los tokens del design system.
+- [x] Unificar los colores con el theme de terminal: `pi/themes/refactoria.json` es la fuente, `sync-colors.sh` los copia a `refactoria-live.json` y el CI falla si difieren. Los colores de la escena (`refactoria-live.js`) siguen escritos a mano.
 - [ ] Variante clara, con los tokens `light` del design system.
 
 ## Etapa 2: ampliar el motor (PR a gentle-shell-gpui)
