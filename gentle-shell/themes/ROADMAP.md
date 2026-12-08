@@ -1,0 +1,92 @@
+# RefactorIA Live: roadmap
+
+RefactorIA Live es el theme oficial de RefactorIA para Gentle Shell. Este documento ordena lo que falta para publicarlo a la comunidad y hacia dónde crece después.
+
+## Principios
+
+Valen para todas las etapas. Una idea que rompe alguno no entra.
+
+1. **Es una herramienta de trabajo.** Sutil, con el centro de la ventana libre. Nada parpadea ni compite con el texto.
+2. **Cada elemento dice algo verdadero** de la sesión. No se suman adornos.
+3. **Sigue el design system de RefactorIA:** violeta-negro y callado, cerca de 2% de ámbar, nada rebota ni gira, la luz lleva el feedback.
+4. **Cuesta poco.** Ver el presupuesto de abajo.
+
+## Presupuesto de recursos
+
+La app mide lo que tarda cada frame de la escena y baja los fps si se pasa: hasta 3 ms corre a 24 fps en modo Smooth, y hasta 8 ms a 60 fps en modo Fluid.
+
+| Medida | Tope | Hoy |
+|---|---|---|
+| Costo por frame, grafo lleno (preview de la app) | 3 ms | 2,8 ms |
+| Formas por frame | 2.000 | unas 290 |
+
+- El tope es 3 ms y no 8: la comunidad usa máquinas y modos distintos, y con 3 ms el theme va fluido también en Smooth.
+- Hoy queda 0,2 ms de margen. Toda función nueva tiene que pagar su costo sacando o abaratando otra cosa, o ir en una variante aparte.
+- El preview mide solo el cálculo de la escena. Falta medir el costo real en la app (CPU, GPU y batería) antes de publicar: ver etapa 1.
+- Con la ventana inactiva o sin foco la app detiene la escena, así que el costo solo corre mientras se usa.
+
+## Etapa 0: cerrar la base
+
+Seguimiento en el issue #147.
+
+- [ ] Probar una compactación real (`/compact`) con el theme normal.
+- [ ] Subir la rama y abrir el PR.
+- [ ] Revisar en uso diario la intensidad de la onda de luz, la inclinación de la barba y las motas.
+- [ ] Decidir si el motto y el polvo se quedan después de una semana de uso.
+
+## Etapa 1: publicarlo a la comunidad
+
+- [ ] Medir el costo real en la app: CPU, GPU y batería con el theme activo contra un theme sin escena, en una máquina modesta además de la de desarrollo.
+- [ ] Probar en los modos Smooth, Calm y Fluid, con ventana chica y con movimiento reducido.
+- [ ] Empaquetar como `.gentletheme` (el botón de compartir de la app) y publicarlo con un link.
+- [ ] Decidir dónde vive: hoy está en dotfiles personales. Un theme oficial pide un repo de la organización RefactorIA.
+- [ ] Definir la licencia de uso de la marca (la barba) dentro del theme.
+- [ ] Versionar el theme y llevar un registro de cambios.
+- [ ] Unificar los colores con el theme de terminal (`pi/themes/refactoria.json`) desde una sola fuente: los tokens del design system.
+- [ ] Variante clara, con los tokens `light` del design system.
+
+## Etapa 2: ampliar el motor (PR a gentle-shell-gpui)
+
+Requisito de las etapas 3 y 4.
+
+- [ ] **Bug:** un cambio en cualquier archivo de la carpeta de themes reinicia la escena activa. Comparar el código de la escena por contenido y no por puntero.
+- [ ] **Bug:** las formas translúcidas que se superponen muestran recuadros. Hoy obliga a dibujar la barba como una sola forma y las aristas como un solo trazo.
+- [ ] **Eventos de la sesión en `g.app`:** mensajes, tools en curso y terminadas, fallos, subagentes, con su peso en tokens.
+- [ ] **Que el preview simule una conversación,** para revisar los estados sin la copia demo.
+
+## Etapa 3: el grafo es la sesión real
+
+Es la apuesta principal: pasa de ilustrar el contexto a ser un instrumento.
+
+- [ ] Cada nodo es algo que pasó (un mensaje, una respuesta, una tool, un archivo leído) y nace cuando ocurre.
+- [ ] El tamaño del nodo es su peso en tokens.
+- [ ] Las ramas son temas: el árbol bifurca cuando la conversación cambia de asunto.
+- [ ] Los subagentes son ramas propias que vuelven al tronco cuando entregan.
+- [ ] La compactación funde los nodos en uno de resumen y deja un anillo en la raíz.
+- [ ] Un nodo late mientras su tool corre y queda marcado si falló.
+
+Costo: el grafo ya está dentro del presupuesto. Hay que poner un tope de nodos dibujados y agrupar los viejos, para que una sesión larga no lo rompa.
+
+## Etapa 4: explorar, cada una con su medición
+
+Ninguna entra al theme oficial sin pasar el presupuesto. Las que no pasen van a una variante aparte, que quien quiera elige.
+
+- **Pelo de verdad en la barba.** Hebras finas con peso e inercia que el viento peina. Es la más cara: ver la nota de abajo.
+- **Carácter de la barba.** Respiración lenta cuando el agente piensa, un estremecimiento corto cuando algo falla. Casi sin costo.
+- **Viento desde la música**, siguiendo el pulso de lo que suena en la app.
+- **Viento desde el puntero:** el polvo se abre cuando pasa el mouse.
+- **Cielo según la hora.**
+- **Una línea de datos de la sesión** en lugar del motto.
+
+### Nota sobre el pelo
+
+Es un riesgo real para el presupuesto y no está medido.
+
+- La referencia que hay: dibujar la barba en 7.779 puntos sueltos costó entre 4,4 y 5,8 ms por frame, con un pico de 11 ms. Unas 300 hebras de 6 puntos son 1.800 puntos con trazo, más la simulación de cada hebra.
+- Con 0,2 ms de margen, no entra en el theme oficial tal como está.
+- Caminos posibles: pocas hebras (30 a 50) solo en el borde, donde más se nota el viento; simular a menos fps que el dibujo; o dejarlo en una variante "RefactorIA Live+" para máquinas con margen.
+- Antes de decidir: un prototipo medido en la app, no solo en el preview.
+
+## Lo que no se hace
+
+Más objetos en escena: constelaciones, más chispas, más colores. La fuerza del theme está en la contención.
