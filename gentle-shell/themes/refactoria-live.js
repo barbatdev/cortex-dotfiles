@@ -1,5 +1,6 @@
 // RefactorIA Live. The scene is the state of the conversation:
-//   beard  = identity: always there, moved only by the wind;
+//   beard  = identity: always there, moved by the wind. It breathes: slower and
+//            deeper while the agent works, and one long breath after a compaction;
 //   graph  = the context: its size is the tokens held, its shape how full the
 //            window is; a compaction folds it into its root and rebuilds it clean;
 //   wind   = the work: one wind moves the beard, the dust and the motes of light
@@ -78,6 +79,7 @@ let last = -1, ctx = .15, size = .15, gather = 0, rebuilt = -99;
 let seenC = 0, compAt = -99;
 let cur = 0, nxt = 0, prog = 0, hops = 0;
 let windX = 0, pulseT = 0, act = 0, lastTok = null;   // wind travelled, pulse clock, activity
+let breathT = 0, focus = 0;                           // breath phase, how absorbed in the work
 
 // Points on the lower beard where motes of light come loose.
 const TIPS = [];
@@ -140,13 +142,18 @@ SCENES['refactoria-live'] = {
     if (jump) { windX = t; pulseT = t; }
     windX += dt * (.5 + gust);
     pulseT += dt * (1 + 1.5 * act);
+    // The breath: a 5 s cycle at rest; absorbed in work it slows to 9 s and deepens.
+    // After a compaction it lets out one long breath with the glow.
+    focus = lerp(focus, act > .15 ? 1 : 0, ease(.4));
+    breathT += dt * lerp(1.25, .7, focus);
+    const breath = Math.sin(breathT), deep = .005 + .005 * focus + .008 * Math.min(1, glowUp);
 
     const bh = Math.min(H * .58, W * .46), bx = W * .82 - bh * .3885, by = H * .5 - bh * .5;
     const cx = W * .82, cy = H * .5, rx = W * NODES[0].u, ry = H * NODES[0].v;
 
     // ---------- light
     g.glow(W * (.1 + .04 * noise(1, t * .03)), H * (.3 + .06 * noise(2, t * .025)), Math.max(W, H) * .32, VIOLET, .1 + .07 * ctx);
-    g.glow(cx + W * .03 * noise(3, t * .03), cy + bh * .2 * Math.sin(t * .12), bh * .75, VIOLET, .14 + .04 * Math.sin(t * .35) + .2 * gather);
+    g.glow(cx + W * .03 * noise(3, t * .03), cy + bh * .2 * Math.sin(t * .12), bh * .75, VIOLET, .14 + (.03 + .03 * focus) * breath + .2 * gather);
     if (glowUp > .01) g.glow(cx, cy, bh * .8, VIOLET, .3 * glowUp);
     if (since > 0 && since < 2.6) {                          // the refactor's wave: light from the root to the beard
       const k = since / 2.6, e = k * k * (3 - 2 * k);
@@ -166,10 +173,12 @@ SCENES['refactoria-live'] = {
     // ---------- the beard, leaning with the wind
     const amp = bh * .028 * gust, lean = (gust - .6) * 1.4;
     const wind = (x, y) => amp * (noise(x * 3 + t * .35, y * 2.2 - t * .22) * 1.3 + .5 * Math.sin(t * .5 + y * 3) - lean);
+    // breathing swells the mark from the moustache line: mostly down, a little wide
+    const sx = bh * (1 + deep * .5 * breath), sy = bh * (1 + deep * breath), ox = bx + .3885 * (bh - sx), oy = by + .34 * (bh - sy);
     const mark = g.path();
     for (let i = 0; i < MARK.length; i += 2) {
       const x = MARK[i], y = MARK[i + 1], k = MARK_SWAY[i >> 1];
-      const px = bx + x * bh + (k > 0 ? k * wind(x, y) : 0), py = by + y * bh;
+      const px = ox + x * sx + (k > 0 ? k * wind(x, y) : 0), py = oy + y * sy;
       i ? mark.lineTo(px, py) : mark.moveTo(px, py);
     }
     mark.close().fillGradient(180, '#e1cfff', VIOLET, .4 + .1 * ctx + .1 * glowUp);
@@ -180,8 +189,8 @@ SCENES['refactoria-live'] = {
       const per = 7 + 6 * hash(i, 31), u = t / per + hash(i, 32), k = u - Math.floor(u);
       const tip = Math.floor(hash(i, Math.floor(u)) * nt) * 2, tx = TIPS[tip], ty = TIPS[tip + 1];
       const far = W * (.14 + .2 * hash(i, 33)) * k * (.5 + gust);
-      const x = bx + tx * bh + sway(ty) * wind(tx, ty) - far;
-      const y = by + ty * bh + 30 * k * k + 18 * noise(i * 7, t * .3) * k;
+      const x = ox + tx * sx + sway(ty) * wind(tx, ty) - far;
+      const y = oy + ty * sy + 30 * k * k + 18 * noise(i * 7, t * .3) * k;
       g.circle(x, y, 1 + .8 * hash(i, 34), INK, .4 * Math.sin(Math.min(1, k * 1.15) * Math.PI) * (1 - gather));
     }
 

@@ -57,7 +57,6 @@ Seguimiento en el issue #147.
 - [ ] Definir la licencia de uso de la marca (la barba) dentro del theme.
 - [ ] Versionar el theme y llevar un registro de cambios.
 - [x] Unificar los colores con el theme de terminal: `pi/themes/refactoria.json` es la fuente, `sync-colors.sh` los copia a `refactoria-live.json` y el CI falla si difieren. Los colores de la escena (`refactoria-live.js`) siguen escritos a mano.
-- [ ] Variante clara, con los tokens `light` del design system.
 
 ## Etapa 2: ampliar el motor (PR a gentle-shell-gpui)
 
@@ -86,7 +85,7 @@ Costo: el grafo ya está dentro del presupuesto. Hay que poner un tope de nodos 
 
 Ninguna entra al theme oficial sin pasar el presupuesto. Las que no pasen van a una variante aparte, que quien quiera elige.
 
-- **Carácter de la barba.** Respiración lenta cuando el agente piensa, un estremecimiento corto cuando algo falla. Casi sin costo.
+- **Carácter de la barba.** Hecho: respira (ciclo de 5 s en reposo, 9 s y más hondo mientras el agente trabaja) y suelta un respiro largo después de una compactación. Pendiente: un estremecimiento corto cuando algo falla, que necesita que el motor avise de los errores (etapa 2).
 - **Viento desde la música**, siguiendo el pulso de lo que suena en la app.
 - **Viento desde el puntero:** el polvo se abre cuando pasa el mouse.
 - **Cielo según la hora.**
@@ -95,4 +94,5 @@ Ninguna entra al theme oficial sin pasar el presupuesto. Las que no pasen van a 
 ## Lo que no se hace
 
 - **Más objetos en escena:** constelaciones, más chispas, más colores. La fuerza del theme está en la contención.
+- **Variante clara.** El theme es oscuro, como el design system: violeta-negro y callado.
 - **Pelo simulado en la barba** (cientos de hebras con peso e inercia). Descartado por costo: el theme ya es el más caro de los cuatro medidos, y la referencia más cercana (la barba en 7.779 puntos sueltos) costó entre 4,4 y 5,8 ms por frame. La barba sigue siendo una sola forma movida por el viento.
