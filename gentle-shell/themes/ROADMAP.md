@@ -53,9 +53,9 @@ Seguimiento en el issue #147.
 - [ ] Medir el costo real en la app. Hecho: CPU en la máquina de desarrollo (`bench.sh`, ver presupuesto). Falta: GPU y batería, y una máquina modesta.
 - [ ] Probar en los modos Smooth, Calm y Fluid, con ventana chica y con movimiento reducido.
 - [ ] Empaquetar como `.gentletheme` (el botón de compartir de la app) y publicarlo con un link.
-- [ ] Decidir dónde vive: hoy está en dotfiles personales. Un theme oficial pide un repo de la organización RefactorIA.
+- [x] Dónde vive: en cortex-dotfiles, `gentle-shell/themes/`. Decidido por el autor.
 - [ ] Definir la licencia de uso de la marca (la barba) dentro del theme.
-- [ ] Versionar el theme y llevar un registro de cambios.
+- [x] Versionar el theme y llevar un registro de cambios: `CHANGELOG.md`.
 - [x] Unificar los colores con el theme de terminal: `pi/themes/refactoria.json` es la fuente, `sync-colors.sh` los copia a `refactoria-live.json` y el CI falla si difieren. Los colores de la escena (`refactoria-live.js`) siguen escritos a mano.
 
 ## Etapa 2: ampliar el motor (PR a gentle-shell-gpui)
