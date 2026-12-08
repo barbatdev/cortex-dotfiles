@@ -29,11 +29,12 @@ const MARK = (() => {
   return BEARD.slice(0, bi + 2).concat(gap.slice(gi), gap.slice(0, gi + 2), BEARD.slice(bi));
 })();
 
-// The graph, laid out clean: layers growing up the left column from one root.
-const LAYERS = [1, 2, 3, 4, 5, 6, 6, 6, 5, 4], NODES = [];
+// The graph, laid out clean: layers fanning up from one root at the bottom left,
+// over the sidebar and the empty margin beside the conversation.
+const LAYERS = [1, 2, 3, 4, 5, 6, 7, 8, 8, 8], NODES = [];
 for (let l = 0, first = 0; l < LAYERS.length; first += LAYERS[l], l++) {
   for (let k = 0; k < LAYERS[l]; k++) {
-    const i = NODES.length, u = .15 + (LAYERS[l] > 1 ? (k / (LAYERS[l] - 1) - .5) * .22 : 0) + .012 * (hash(i, 1) - .5);
+    const i = NODES.length, u = .14 + .005 * l + (LAYERS[l] > 1 ? (k / (LAYERS[l] - 1) - .5) * .04 * (LAYERS[l] - 1) : 0) + .012 * (hash(i, 1) - .5);
     let parent = -1, best = 9;
     for (let j = first - (l ? LAYERS[l - 1] : 0); j < first; j++) {
       const d = Math.abs(NODES[j].u - u);
@@ -41,8 +42,8 @@ for (let l = 0, first = 0; l < LAYERS.length; first += LAYERS[l], l++) {
     }
     NODES.push({
       u, v: .92 - l * .088 + .012 * (hash(i, 2) - .5), layer: l, parent,
-      // a second, far link: it only shows as the context fills, and it crosses the others
-      far: Math.floor(hash(i, 3) * i * .7), farAt: .35 + .55 * hash(i, 4),
+      // a second, far link: it only shows past half the context, and it crosses the others
+      far: Math.floor(hash(i, 3) * i * .7), farAt: .5 + .4 * hash(i, 4),
       r: 1.3 + 1.6 * hash(i, 5), ph: hash(i, 6) * 100, x: 0, y: 0, a: 0, lit: 0, seen: -99,
     });
   }
@@ -51,17 +52,18 @@ const NN = NODES.length;
 
 // What the scene reads: the app's state, or a 60 s loop of every state.
 // Calm until 4 s, filling to 18 s, at the limit to 40 s, compacting to 46 s, refactored after.
+const demoContext = c => c < 4 ? .1 : c < 18 ? lerp(.1, .94, (c - 4) / 14) : c < 46 ? .94 : .12;
 function appState(g, t) {
   if (!DEMO) return g.app;
   const c = t % 60;
   return {
-    context: c < 4 ? .1 : c < 18 ? lerp(.1, .94, (c - 4) / 14) : c < 46 ? .94 : .12,
+    context: demoContext(c), tokens: demoContext(c) * 200000, window: 200000,
     compacting: c >= 40 && c < 46,
     compactions: Math.floor(t / 60) + (c >= 46 ? 1 : 0),
   };
 }
 
-let last = -1, ctx = .15, gather = 0, rebuilt = -99;
+let last = -1, ctx = .15, size = .15, gather = 0, rebuilt = -99;
 let seenC = 0, compAt = -99;
 let cur = 0, nxt = 0, prog = 0, hops = 0;
 
@@ -96,6 +98,9 @@ SCENES['refactoria-live'] = {
     const ease = r => jump ? 1 : 1 - Math.exp(-r * dt);     // frame-rate independent; snaps after a gap
 
     ctx = lerp(ctx, A.context == null ? .15 : A.context, ease(1.5));
+    // How much there is, apart from how full the window is: a 1M window at 11%
+    // already holds 110k tokens, and the graph should show that.
+    size = lerp(size, A.tokens == null ? ctx : Math.max(ctx, 1 - Math.exp(-A.tokens / 150000)), ease(1.5));
     if (A.compacting) compAt = t;
     if (A.compactions !== seenC) {
       // Only a compaction seen running counts: a tab switch also changes the count.
@@ -130,15 +135,16 @@ SCENES['refactoria-live'] = {
     };
     shape(MARK, g.path()).fillGradient(180, '#e1cfff', VIOLET, .4 + .1 * ctx + .1 * glowUp);
 
-    // --- the graph: how many nodes show, and how far they stray from the clean
-    // layout, both follow the context.
-    const shown = .12 + .88 * ctx, mess = smoothstep(.3, .95, ctx), fold = gather * .55;
+    // --- the graph. Its size follows the tokens held. How full the window is
+    // sets its shape: a clean tree up to half, tangling from there, restless and
+    // lighting amber where the spark lands past 80%.
+    const shown = .1 + .9 * size, mess = smoothstep(.5, .95, ctx), hot = smoothstep(.8, .92, ctx), fold = gather * .55;
     for (let i = 0; i < NN; i++) {
       const n = NODES[i];
       const grow = smoothstep(0, .25, t - rebuilt - n.layer * .12);            // rebuilt layer by layer
       n.a = smoothstep(0, .05, shown - i / NN) * grow * (1 - .7 * gather);
-      n.x = lerp(W * n.u + (5 + 55 * mess) * noise(n.ph, t * .04), cx, fold);
-      n.y = lerp(H * n.v + (5 + 45 * mess) * noise(n.ph + 7, t * .04), cy, fold);
+      n.x = lerp(W * n.u + (5 + 50 * mess) * noise(n.ph, t * .04) + 5 * hot * noise(n.ph, t * .7), cx, fold);
+      n.y = lerp(H * n.v + (5 + 40 * mess) * noise(n.ph + 7, t * .04) + 5 * hot * noise(n.ph + 7, t * .7), cy, fold);
       n.lit *= Math.exp(-dt * 2.5);
     }
     const links = g.path();
@@ -158,7 +164,7 @@ SCENES['refactoria-live'] = {
       const n = NODES[i];
       if (n.a < .01) continue;
       g.circle(n.x, n.y, n.r + 3, VIOLET, (.16 + .4 * n.lit) * n.a);
-      g.circle(n.x, n.y, n.r, n.lit > .2 ? INK : LAV, (.5 + .5 * n.lit) * n.a);
+      g.circle(n.x, n.y, n.r, n.lit > .2 ? (hot > .5 ? SPARK : INK) : LAV, (.5 + .5 * n.lit) * n.a);
     }
 
     // --- the spark: hops between neighbours, quicker as the context fills
