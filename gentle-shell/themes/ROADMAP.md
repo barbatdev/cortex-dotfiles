@@ -17,11 +17,12 @@ La app mide lo que tarda cada frame de la escena y baja los fps si se pasa: hast
 
 | Medida | Tope | Hoy |
 |---|---|---|
-| Costo por frame, grafo lleno (preview de la app) | 3 ms | 2,8 ms |
+| Costo por frame, grafo lleno (preview de la app) | 3 ms | 1,7 ms |
+| Costo por frame, en calma | 3 ms | 1,0 ms |
 | Formas por frame | 2.000 | unas 290 |
 
 - El tope es 3 ms y no 8: la comunidad usa máquinas y modos distintos, y con 3 ms el theme va fluido también en Smooth.
-- Hoy queda 0,2 ms de margen. Toda función nueva tiene que pagar su costo sacando o abaratando otra cosa, o ir en una variante aparte.
+- Hoy quedan 1,3 ms de margen con el grafo lleno. Toda función nueva tiene que entrar en ese margen, pagar su costo abaratando otra cosa, o ir en una variante aparte.
 - El preview mide solo el cálculo de la escena. Falta medir el costo real en la app (CPU, GPU y batería) antes de publicar: ver etapa 1.
 - Con la ventana inactiva o sin foco la app detiene la escena, así que el costo solo corre mientras se usa.
 
@@ -49,9 +50,9 @@ Seguimiento en el issue #147.
 
 Requisito de las etapas 3 y 4.
 
-- [ ] **Bug:** un cambio en cualquier archivo de la carpeta de themes reinicia la escena activa. Comparar el código de la escena por contenido y no por puntero.
-- [ ] **Bug:** las formas translúcidas que se superponen muestran recuadros. Hoy obliga a dibujar la barba como una sola forma y las aristas como un solo trazo.
-- [ ] **Accesibilidad:** el texto de la cabecera de las tablas en la conversación es un gris fijo (`#525252`) en todos los themes oscuros, cerca de 2,4:1 sobre el fondo. No sale del theme ni pasa por la corrección de contraste de la app. Asignar `table_head_foreground` desde el color `muted` del theme en `apply_theme` (`crates/app/src/shared/ui.rs`).
+- [ ] **Bug (Gentleman-Programming/gentle-shell-gpui#750):** un cambio en cualquier archivo de la carpeta de themes reinicia la escena activa. Comparar el código de la escena por contenido y no por puntero.
+- [ ] **Bug (Gentleman-Programming/gentle-shell-gpui#751):** las formas translúcidas que se superponen muestran recuadros. Hoy obliga a dibujar la barba como una sola forma y las aristas como un solo trazo.
+- [ ] **Accesibilidad (Gentleman-Programming/gentle-shell-gpui#749):** el texto de la cabecera de las tablas en la conversación es un gris fijo (`#525252`) en todos los themes oscuros, cerca de 2,4:1 sobre el fondo. No sale del theme ni pasa por la corrección de contraste de la app. Asignar `table_head_foreground` desde el color `muted` del theme en `apply_theme` (`crates/app/src/shared/ui.rs`).
 - [ ] **Eventos de la sesión en `g.app`:** mensajes, tools en curso y terminadas, fallos, subagentes, con su peso en tokens.
 - [ ] **Que el preview simule una conversación,** para revisar los estados sin la copia demo.
 
@@ -84,7 +85,7 @@ Ninguna entra al theme oficial sin pasar el presupuesto. Las que no pasen van a 
 Es un riesgo real para el presupuesto y no está medido.
 
 - La referencia que hay: dibujar la barba en 7.779 puntos sueltos costó entre 4,4 y 5,8 ms por frame, con un pico de 11 ms. Unas 300 hebras de 6 puntos son 1.800 puntos con trazo, más la simulación de cada hebra.
-- Con 0,2 ms de margen, no entra en el theme oficial tal como está.
+- Con 1,3 ms de margen, no entra en el theme oficial tal como está.
 - Caminos posibles: pocas hebras (30 a 50) solo en el borde, donde más se nota el viento; simular a menos fps que el dibujo; o dejarlo en una variante "RefactorIA Live+" para máquinas con margen.
 - Antes de decidir: un prototipo medido en la app, no solo en el preview.
 
