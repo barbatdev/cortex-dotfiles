@@ -9,7 +9,7 @@ Valen para todas las etapas. Una idea que rompe alguno no entra.
 1. **Es una herramienta de trabajo.** Sutil, con el centro de la ventana libre. Nada parpadea ni compite con el texto.
 2. **Cada elemento dice algo verdadero** de la sesión. No se suman adornos.
 3. **Sigue el design system de RefactorIA:** violeta-negro y callado, cerca de 2% de ámbar, nada rebota ni gira, la luz lleva el feedback.
-4. **Cuesta poco.** Ver el presupuesto de abajo.
+4. **Cuesta poco.** El rendimiento se cuida antes que el efecto: ver el presupuesto de abajo. Cada cambio a la escena se mide con el preview de la app y, antes de publicar, con `bench.sh`.
 
 ## Presupuesto de recursos
 
@@ -86,22 +86,13 @@ Costo: el grafo ya está dentro del presupuesto. Hay que poner un tope de nodos 
 
 Ninguna entra al theme oficial sin pasar el presupuesto. Las que no pasen van a una variante aparte, que quien quiera elige.
 
-- **Pelo de verdad en la barba.** Hebras finas con peso e inercia que el viento peina. Es la más cara: ver la nota de abajo.
 - **Carácter de la barba.** Respiración lenta cuando el agente piensa, un estremecimiento corto cuando algo falla. Casi sin costo.
 - **Viento desde la música**, siguiendo el pulso de lo que suena en la app.
 - **Viento desde el puntero:** el polvo se abre cuando pasa el mouse.
 - **Cielo según la hora.**
 - **Una línea de datos de la sesión** en lugar del motto.
 
-### Nota sobre el pelo
-
-Es un riesgo real para el presupuesto y no está medido.
-
-- La referencia que hay: dibujar la barba en 7.779 puntos sueltos costó entre 4,4 y 5,8 ms por frame, con un pico de 11 ms. Unas 300 hebras de 6 puntos son 1.800 puntos con trazo, más la simulación de cada hebra.
-- Con 1,3 ms de margen, no entra en el theme oficial tal como está.
-- Caminos posibles: pocas hebras (30 a 50) solo en el borde, donde más se nota el viento; simular a menos fps que el dibujo; o dejarlo en una variante "RefactorIA Live+" para máquinas con margen.
-- Antes de decidir: un prototipo medido en la app, no solo en el preview.
-
 ## Lo que no se hace
 
-Más objetos en escena: constelaciones, más chispas, más colores. La fuerza del theme está en la contención.
+- **Más objetos en escena:** constelaciones, más chispas, más colores. La fuerza del theme está en la contención.
+- **Pelo simulado en la barba** (cientos de hebras con peso e inercia). Descartado por costo: el theme ya es el más caro de los cuatro medidos, y la referencia más cercana (la barba en 7.779 puntos sueltos) costó entre 4,4 y 5,8 ms por frame. La barba sigue siendo una sola forma movida por el viento.
