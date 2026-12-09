@@ -26,7 +26,7 @@ Plain `gs [args]` runs the official `gentle-shell` with the arguments unchanged 
 3. Sources:
    - Consumer: the main commit of `gentle-ai` and `engram`, resolved through `gh api`.
    - Workshop: clean clones in `~/dev/gentle`, fast-forwarded to `origin/main`.
-4. Consumer only: `gentle-shell upgrade --channel main`, but only when the shell build is behind `gentle-pi` main. That upgrade asks GitHub without a token (unauthenticated rate limit), so it is skipped when there is nothing to do.
+4. Consumer only: `gentle-shell upgrade --channel main`, but only when the shell build is behind `gentle-pi` main. gentle-shell calls `api.github.com` with a plain, tokenless fetch, so gs preloads `gs/gh-fetch.mjs` (`NODE_OPTIONS=--import`) to send those calls through the authenticated `gh` CLI; no unauthenticated rate limit.
 5. `gentle-ai` and `engram` are built from the pinned commit into a staging dir.
    - Before installing, the build must pass a check: `engram instance-id` for engram, and `version` for both.
    - Then the binary is installed in `~/.local/bin` as a regular file through an atomic rename. A symlink at that path is replaced, never followed.

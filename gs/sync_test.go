@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -136,6 +137,35 @@ func TestSyncPassesGhTokenToGentleShell(t *testing.T) {
 	s := consumerHost(t)
 	runSync(s)
 	contains(t, s.readCalls(), "token=tok")
+}
+
+// gentle-shell upgrade asks api.github.com without a token (60 requests/hour
+// per IP). gs routes those calls through the authenticated gh CLI instead.
+func TestSyncRoutesShellUpgradeGitHubAPICallsThroughGh(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node not on PATH")
+	}
+	s := consumerHost(t)
+	os.Symlink(node, filepath.Join(s.stubs, "node"))
+	s.stub("gh", `case "$*" in
+  "auth status") exit 0 ;;
+  "auth token") echo tok ;;
+  "api repos/Gentleman-Programming/gentle-pi/commits/main --jq .sha") echo `+shellSHA+` ;;
+  "api repos/Gentleman-Programming/gentle-shell/commits/main -H Accept: application/vnd.github.sha") printf `+shellSHA+` ;;
+  *commits/main*) echo `+aiSHA+` ;;
+  *go.mod*) printf 'module github.com/gentleman-programming/gentle-ai/v5\n' ;;
+  *) echo "unexpected gh $*" >&2; exit 1 ;;
+esac`)
+	s.stub("gentle-shell", `case "$1" in
+  --version) echo "gentle-shell 4.5.1-main.111111111111" ;;
+  upgrade) node -e '
+    fetch("https://api.github.com/repos/Gentleman-Programming/gentle-shell/commits/main",
+      { headers: { Accept: "application/vnd.github.sha", "User-Agent": "gentle-shell" } })
+      .then(async (r) => console.log("status=" + r.status + " sha=" + (await r.text())))' >> "$CALLS" 2>&1 ;;
+esac`)
+	runSync(s)
+	contains(t, s.readCalls(), "status=200 sha="+shellSHA+"\n")
 }
 
 // pnpm reads packageManager and workspace files from its cwd, so the upgrade
