@@ -52,7 +52,7 @@ Seguimiento en el issue #147.
 
 - [ ] Medir el costo real en la app. Hecho: CPU en la máquina de desarrollo (`bench.sh`, ver presupuesto). Falta: GPU y batería, y una máquina modesta.
 - [ ] Probar en los modos Smooth, Calm y Fluid, con ventana chica y con movimiento reducido.
-- [ ] Empaquetar como `.gentletheme` (el botón de compartir de la app) y publicarlo con un link.
+- [ ] Empaquetar como `.gentletheme` y publicarlo con un link. Hecho: `package.sh` arma el archivo y una copia aislada de la app lo carga y lo dibuja. Falta: publicarlo (release de GitHub) una vez mergeado.
 - [x] Dónde vive: en cortex-dotfiles, `gentle-shell/themes/`. Decidido por el autor.
 - [ ] Definir la licencia de uso de la marca (la barba) dentro del theme.
 - [x] Versionar el theme y llevar un registro de cambios: `CHANGELOG.md`.
