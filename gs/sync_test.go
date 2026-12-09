@@ -25,6 +25,8 @@ func consumerHost(t *testing.T) *sandbox {
   "api repos/Gentleman-Programming/gentle-ai/commits/main --jq .sha") echo `+aiSHA+` ;;
   "api repos/Gentleman-Programming/engram/commits/main --jq .sha") echo `+engramSHA+` ;;
   "api repos/Gentleman-Programming/gentle-pi/commits/main --jq .sha") echo `+shellSHA+` ;;
+  "api -H Accept: application/vnd.github.raw repos/Gentleman-Programming/gentle-ai/contents/go.mod?ref=`+aiSHA+`") printf 'module github.com/gentleman-programming/gentle-ai/%s\n\ngo 1.24\n' "${AI_MAJOR:-v5}" ;;
+  "api -H Accept: application/vnd.github.raw repos/Gentleman-Programming/engram/contents/go.mod?ref=`+engramSHA+`") printf '// x\nmodule github.com/Gentleman-Programming/engram/v3\n' ;;
   *) echo "gh $*" >> "$CALLS" ;;
 esac`)
 	s.stub("go", `[ "$1 $2" = "env GOBIN" ] && { echo "${GOBIN:-}"; exit 0; }
@@ -42,7 +44,7 @@ chmod +x "$GOBIN"/*`)
 	os.WriteFile(ver, []byte("4.5.1-main.111111111111\n"), 0o644)
 	s.stub("gentle-shell", `case "$1" in
   --version) echo "gentle-shell $(cat "$HOME/shellver")" ;;
-  upgrade) echo "upgrade GOBIN=$GOBIN token=${GH_TOKEN:-}" >> "$CALLS"
+  upgrade) echo "upgrade GOBIN=$GOBIN token=${GH_TOKEN:-} cwd=$(pwd -P)" >> "$CALLS"
     [ -n "${UPGRADE_STRAY:-}" ] && { mkdir -p "$GOBIN"; echo v1 > "$GOBIN/engram"; }
     [ "${UPGRADE_RC:-0}" = 0 ] && echo "4.5.1-main.abcdef123456" > "$HOME/shellver"
     exit "${UPGRADE_RC:-0}" ;;
@@ -64,72 +66,90 @@ func fileBody(t *testing.T, p string) string {
 	return string(b)
 }
 
-func TestSyncGoInstallsPinnedMainCommitsIntoBinDir(t *testing.T) {
+func TestSyncBuildsPinnedMainCommitsAsRegularFiles(t *testing.T) {
 	s := consumerHost(t)
 	if err := runSync(s); err != nil {
 		t.Fatalf("sync failed: %v\n%s", err, s.out.String())
 	}
 	calls := s.readCalls()
-	contains(t, calls, "go install github.com/gentleman-programming/gentle-ai/v5/cmd/gentle-ai@"+aiSHA+" GOBIN="+s.env.BinDir()+"\n")
-	contains(t, calls, "go install github.com/Gentleman-Programming/engram/v3/cmd/engram@"+engramSHA+" GOBIN="+s.env.BinDir()+"\n")
+	contains(t, calls, "go install github.com/gentleman-programming/gentle-ai/v5/cmd/gentle-ai@"+aiSHA)
+	contains(t, calls, "go install github.com/Gentleman-Programming/engram/v3/cmd/engram@"+engramSHA)
+	for _, n := range []string{"engram", "gentle-ai"} {
+		fi, err := os.Lstat(s.env.Target(n))
+		if err != nil || !fi.Mode().IsRegular() {
+			t.Fatalf("%s must be a regular file: %v", n, err)
+		}
+	}
 	contains(t, fileBody(t, s.env.Target("engram")), "engram 3.7.0")
-	contains(t, s.out.String(), "gentle-ai install ("+aiSHA[:12]+")")
-	contains(t, s.out.String(), "engram install ("+engramSHA[:12]+")")
 	contains(t, s.out.String(), "engram (3.6.2 -> 3.7.0)")
 }
 
-func TestSyncInstallsTheModulePathOfTheMainCommit(t *testing.T) {
+func TestSyncReplacesSymlinkedBinaries(t *testing.T) {
 	s := consumerHost(t)
-	prev := strings.TrimPrefix(fileBody(t, filepath.Join(s.stubs, "gh")), "#!/bin/sh\n")
-	s.stub("gh", `case "$*" in
-  "api repos/Gentleman-Programming/gentle-ai/contents/go.mod?ref=`+aiSHA+` --jq .content|@base64d") printf 'module github.com/gentleman-programming/gentle-ai/v5\n\ngo 1.25\n'; exit 0 ;;
-esac
-`+prev)
+	real := filepath.Join(s.home, "elsewhere", "engram")
+	s.script(real, engramBody("3.6.2", false))
+	os.Remove(s.env.Target("engram"))
+	os.Symlink(real, s.env.Target("engram"))
 	if err := runSync(s); err != nil {
 		t.Fatalf("sync failed: %v\n%s", err, s.out.String())
 	}
-	contains(t, s.readCalls(), "go install github.com/gentleman-programming/gentle-ai/v5/cmd/gentle-ai@"+aiSHA)
-	// engram's go.mod could not be read: the built-in module path is used.
-	contains(t, s.readCalls(), "go install github.com/Gentleman-Programming/engram/v3/cmd/engram@"+engramSHA)
+	fi, _ := os.Lstat(s.env.Target("engram"))
+	if fi.Mode()&os.ModeSymlink != 0 {
+		t.Fatal("engram must no longer be a symlink")
+	}
+	contains(t, fileBody(t, real), "engram 3.6.2") // the link target is left alone
 }
 
-func TestSyncChildrenInstallIntoBinDirWithoutQuarantine(t *testing.T) {
+func TestSyncQuarantinesStrayInstallsFromOtherSteps(t *testing.T) {
 	s := consumerHost(t)
-	t.Setenv("UPGRADE_STRAY", "1") // gentle-shell upgrade drops a v1 engram into $GOBIN
-	if err := runSync(s); err != nil {
-		t.Fatalf("sync failed: %v\n%s", err, s.out.String())
-	}
-	contains(t, s.readCalls(), "upgrade GOBIN="+s.env.BinDir()+" ")
-	contains(t, fileBody(t, s.env.Target("engram")), "engram 3.7.0") // ours installs last
-	notContains(t, s.out.String(), "quarantine")
-	notContains(t, s.out.String(), "WARN go env GOBIN") // ~/.local/bin is the consumer install dir
-	if exists(s.env.Quarantine()) {
-		t.Fatal("consumer sync must not create a quarantine dir")
+	t.Setenv("UPGRADE_STRAY", "1")
+	t.Setenv("GOBIN", s.env.BinDir()) // the host's own go env pointing at ~/.local/bin
+	err := runSync(s)
+	contains(t, s.readCalls(), "upgrade GOBIN="+s.env.Quarantine())
+	contains(t, fileBody(t, s.env.Target("engram")), "engram 3.7.0")
+	contains(t, s.out.String(), "WARN quarantine")
+	if err != nil {
+		t.Fatalf("a quarantined stray install is a warning, not a failure: %v\n%s", err, s.out.String())
 	}
 }
 
-func TestSyncPreV3EngramMakesSyncIncomplete(t *testing.T) {
+func TestSyncNeverInstallsAPreV3Engram(t *testing.T) {
 	s := consumerHost(t)
 	t.Setenv("ENGRAM_BUILD_PRE_V3", "1")
 	if runSync(s) == nil {
-		t.Fatal("a pre-v3 engram must fail the sync")
+		t.Fatal("a pre-v3 engram build must fail the sync")
 	}
-	contains(t, s.out.String(), "FAIL engram instance-id")
 	contains(t, s.out.String(), "INCOMPLETE")
+	contains(t, s.out.String(), "engram build")
+	contains(t, fileBody(t, s.env.Target("engram")), "engram 3.6.2") // old one kept
 }
 
-func TestSyncGentleAiUsesOurEngramAndBinDir(t *testing.T) {
+func TestSyncGentleAiUsesOurEngramAndQuarantinedGOBIN(t *testing.T) {
 	s := consumerHost(t)
 	if err := runSync(s); err != nil {
 		t.Fatalf("sync failed: %v\n%s", err, s.out.String())
 	}
-	contains(t, s.readCalls(), "gentle-ai sync --agents claude-code engram="+s.env.Target("engram")+" GOBIN="+s.env.BinDir())
+	contains(t, s.readCalls(), "gentle-ai sync --agents claude-code engram="+s.env.Target("engram")+" GOBIN="+s.env.Quarantine())
 }
 
 func TestSyncPassesGhTokenToGentleShell(t *testing.T) {
 	s := consumerHost(t)
 	runSync(s)
 	contains(t, s.readCalls(), "token=tok")
+}
+
+// pnpm reads packageManager and workspace files from its cwd, so the upgrade
+// must not inherit the directory gs sync was started from.
+func TestSyncRunsShellUpgradeFromHome(t *testing.T) {
+	s := consumerHost(t)
+	wd, _ := os.Getwd()
+	if err := os.Chdir(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chdir(wd) })
+	runSync(s)
+	home, _ := filepath.EvalSymlinks(s.home)
+	contains(t, s.readCalls(), "cwd="+home+"\n")
 }
 
 func TestSyncFailedUpgradeIsIncompleteButBinariesStillUpdate(t *testing.T) {
@@ -223,4 +243,13 @@ func TestSyncRebuildsItselfFromTheDotfilesCloneOnMain(t *testing.T) {
 	if exists(s.env.Target("gs")) {
 		t.Fatal("gs must not be rebuilt from a branch other than main")
 	}
+}
+
+func TestSyncBuildsFromTheModulePathInThePinnedGoMod(t *testing.T) {
+	s := consumerHost(t)
+	t.Setenv("AI_MAJOR", "v6")
+	if err := runSync(s); err != nil {
+		t.Fatalf("sync failed: %v\n%s", err, s.out.String())
+	}
+	contains(t, s.readCalls(), "go install github.com/gentleman-programming/gentle-ai/v6/cmd/gentle-ai@"+aiSHA)
 }

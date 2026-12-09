@@ -40,16 +40,13 @@ func (s *syncRun) skip(label, why string) {
 
 // cmdSync brings gentle-shell, gentle-ai and Engram to main.
 //
-// Consumer hosts (Mac, agent-dev) run each tool's own main installer, in an
-// order where ours lands last: gentle-shell upgrade, then `go install` of the
-// gentle-ai and engram main commits. Every child installs into ~/.local/bin
-// (GOBIN), the one place PATH, the engram service and the MCP configs use.
-//
-// Workshop hosts (agent-gentle) build from the clean local clones into a
-// staging dir, verify, and install atomically; every other step runs with
-// GOBIN in a quarantine dir.
-//
-// The sync ends with the same checks as gs doctor; any failure is INCOMPLETE.
+// Determinism rules:
+//   - gentle-ai and engram are built by gs only, from the commit resolved once
+//     (GitHub main through gh, or the clean local clone on workshop hosts), and
+//     land in ~/.local/bin as regular files through an atomic rename.
+//   - Every other step runs with GOBIN pointed at a quarantine dir, so a
+//     `go install` done by gentle-shell or gentle-ai can never replace them.
+//   - The sync ends with the same checks as gs doctor; any failure is INCOMPLETE.
 func cmdSync(e *Env) error {
 	s := &syncRun{e: e}
 	ws := isWorkshop(e)
@@ -64,18 +61,13 @@ func cmdSync(e *Env) error {
 		return err
 	}
 	// Children of the sync: GitHub through our gh token, Engram through our
-	// binary. Workshop quarantines stray Go installs; consumer lets them land
-	// in BinDir, where our own installs run last.
+	// binary, stray Go installs into quarantine.
 	os.RemoveAll(e.Quarantine())
-	gobin := e.BinDir()
-	if ws {
-		gobin = e.Quarantine()
-		if err := os.MkdirAll(gobin, 0o755); err != nil {
-			return err
-		}
+	if err := os.MkdirAll(e.Quarantine(), 0o755); err != nil {
+		return err
 	}
 	e.ChildEnv = append(e.ChildEnv,
-		"GOBIN="+gobin,
+		"GOBIN="+e.Quarantine(),
 		"GH_TOKEN="+token, "GITHUB_TOKEN="+token,
 		"GENTLE_AI_ENGRAM_BIN="+e.Target("engram"),
 		"GENTLE_SHELL_NO_AUTO_SETUP=1",
@@ -85,21 +77,22 @@ func cmdSync(e *Env) error {
 	var sources map[string]source
 	if ws {
 		sources = s.pullClones()
-		for _, b := range Managed {
-			if src, ok := sources[b.Name]; ok {
-				s.buildAndInstall(b, src)
-			}
-		}
 	} else {
 		sources = s.resolveMain()
 		s.upgradeShell(before["gentle-shell"])
-		for _, b := range Managed {
-			if src, ok := sources[b.Name]; ok {
-				s.goInstall(b, src)
-			}
+	}
+
+	engramChanged := false
+	for _, b := range Managed {
+		src, ok := sources[b.Name]
+		if !ok {
+			continue
+		}
+		changed, err := s.buildAndInstall(b, src)
+		if err == nil && changed && b.Name == "engram" {
+			engramChanged = true
 		}
 	}
-	engramChanged := before["engram"] != versions(e)["engram"]
 	if ws {
 		s.workshopDeps()
 	}
@@ -171,8 +164,8 @@ func preflight(e *Env, ws bool) (string, error) {
 // source is where a managed binary is built from.
 type source struct {
 	sha    string // pinned commit
+	module string // module path read from go.mod at sha; empty = Binary.Module
 	clone  string // workshop: local clone dir (built with go build); empty = go install @sha
-	module string // consumer: module path declared by go.mod at sha (follows major bumps)
 }
 
 func (s *syncRun) resolveMain() map[string]source {
@@ -183,46 +176,37 @@ func (s *syncRun) resolveMain() map[string]source {
 			s.step(b.Name+" main commit", fmt.Errorf("gh api did not return %s main", b.Repo), sha)
 			continue
 		}
-		out[b.Name] = source{sha: sha, module: s.moduleAt(b, sha)}
+		out[b.Name] = source{sha: sha, module: s.pinnedModule(b, sha)}
 	}
 	return out
 }
 
-// moduleAt reads the module path from go.mod at sha, so a major bump
-// (gentle-ai v4 -> v5) needs no change in gs. Falls back to b.Module.
-func (s *syncRun) moduleAt(b Binary, sha string) string {
-	gomod, err := s.e.StdoutOf("", "gh", "api", "repos/"+Org+"/"+b.Repo+"/contents/go.mod?ref="+sha, "--jq", ".content|@base64d")
-	if err == nil {
-		for _, l := range strings.Split(gomod, "\n") {
-			if m, ok := strings.CutPrefix(strings.TrimSpace(l), "module "); ok && strings.TrimSpace(m) != "" {
-				return strings.TrimSpace(m)
-			}
+// pinnedModule reads the module path from go.mod at sha, so a major-version
+// bump upstream (v4 -> v5) needs no gs change. Falls back to Binary.Module.
+func (s *syncRun) pinnedModule(b Binary, sha string) string {
+	gomod, err := s.e.StdoutOf("", "gh", "api", "-H", "Accept: application/vnd.github.raw",
+		"repos/"+Org+"/"+b.Repo+"/contents/go.mod?ref="+sha)
+	if err != nil {
+		return ""
+	}
+	for _, line := range strings.Split(gomod, "\n") {
+		if f := strings.Fields(line); len(f) == 2 && f[0] == "module" {
+			return f[1]
 		}
 	}
-	return b.Module
+	return ""
 }
 
-// goInstall installs b at the pinned main commit straight into BinDir, the
-// install method each repository documents.
-func (s *syncRun) goInstall(b Binary, src source) {
-	module := src.module
-	if module == "" {
-		module = b.Module
-	}
-	out, err := s.e.Output("", "go", "install", module+"/"+b.Pkg+"@"+src.sha)
-	s.step(fmt.Sprintf("%s install (%s)", b.Name, short(src.sha)), err, out)
-}
-
-// buildAndInstall (workshop) builds b into a staging dir, verifies it, then atomically
+// buildAndInstall builds b into a staging dir, verifies it, then atomically
 // replaces ~/.local/bin/<name>. Reports whether the installed bytes changed.
-func (s *syncRun) buildAndInstall(b Binary, src source) {
+func (s *syncRun) buildAndInstall(b Binary, src source) (bool, error) {
 	label := fmt.Sprintf("%s build (%s)", b.Name, short(src.sha))
 	stage, err := os.MkdirTemp(s.e.StateDir(), "build-")
 	if err != nil {
 		os.MkdirAll(s.e.StateDir(), 0o755)
 		if stage, err = os.MkdirTemp(s.e.StateDir(), "build-"); err != nil {
 			s.step(label, err, "")
-			return
+			return false, err
 		}
 	}
 	defer os.RemoveAll(stage)
@@ -232,7 +216,11 @@ func (s *syncRun) buildAndInstall(b Binary, src source) {
 		out, err = s.e.Output(src.clone, "go", "build", "-trimpath", "-o", built, "./"+b.Pkg)
 	} else {
 		s.e.ChildEnv = append(s.e.ChildEnv, "GOBIN="+stage)
-		out, err = s.e.Output("", "go", "install", b.ImportPath()+"@"+src.sha)
+		module := b.Module
+		if src.module != "" {
+			module = src.module
+		}
+		out, err = s.e.Output("", "go", "install", module+"/"+b.Pkg+"@"+src.sha)
 		s.e.ChildEnv = append(s.e.ChildEnv, "GOBIN="+s.e.Quarantine())
 	}
 	if err == nil {
@@ -242,12 +230,14 @@ func (s *syncRun) buildAndInstall(b Binary, src source) {
 		}
 	}
 	if !s.step(label, err, out) {
-		return
+		return false, err
 	}
-	if _, err := installAtomic(built, s.e.Target(b.Name)); err != nil {
+	changed, err := installAtomic(built, s.e.Target(b.Name))
+	if err != nil {
 		s.step(b.Name+" install", err, "")
-		return
+		return false, err
 	}
+	return changed, nil
 }
 
 // verifyBuilt rejects a build before it can replace the installed binary.
@@ -424,7 +414,6 @@ func (s *syncRun) syncDotfiles() bool {
 // on the source and the toolchain, so an unchanged source changes nothing.
 func (s *syncRun) rebuildSelf() {
 	const label = "gs (self)"
-	os.MkdirAll(s.e.StateDir(), 0o755)
 	stage, err := os.MkdirTemp(s.e.StateDir(), "build-")
 	if err != nil {
 		s.step(label, err, "")
@@ -476,7 +465,9 @@ func (s *syncRun) upgradeShell(version string) {
 		s.skip(label, "already at main "+built)
 		return
 	}
-	out, err := s.e.Output("", "gentle-shell", "upgrade", "--channel", "main")
+	// Run from HOME: the upgrade's global pnpm install inherits the cwd, and a
+	// project's packageManager/pnpm-workspace.yaml there breaks it silently.
+	out, err := s.e.Output(s.e.Home, "gentle-shell", "upgrade", "--channel", "main")
 	if err != nil && strings.Contains(out, "HTTP 403") {
 		out += "\n(gentle-shell queries GitHub without a token: unauthenticated rate limit; gs sync again later)"
 	}
