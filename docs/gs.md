@@ -29,7 +29,7 @@ Plain `gs [args]` runs the official `gentle-shell` with the arguments unchanged 
    - Consumer: the main commit of `gentle-ai` and `engram`, resolved through `gh api`.
    - Workshop: clean clones in `~/dev/gentle`, fast-forwarded to `origin/main`.
 4. Consumer: each tool through its own installer, in this order:
-   - `gentle-shell upgrade --channel main`, only when the shell build is behind `gentle-pi` main. That upgrade asks GitHub without a token (unauthenticated rate limit), so it is skipped when there is nothing to do.
+   - `gentle-shell upgrade --channel main`, only when the shell build is behind `gentle-pi` main. gentle-shell calls `api.github.com` with a plain, tokenless fetch, so gs preloads `gs/gh-fetch.mjs` (`NODE_OPTIONS=--import`) to send those calls through the authenticated `gh` CLI; no unauthenticated rate limit.
    - `go install <module>/cmd/gentle-ai@<sha>` and `go install <module>/cmd/engram@<sha>`, where `<module>` is read from `go.mod` at that commit (a major bump such as gentle-ai v4 → v5 needs no change in gs).
    - `gentle-ai upgrade` is not used: on the beta channel it installs Engram from the pre-v3 module path (Engram v1), and `GENTLE_AI_ENGRAM_BIN` does not cover upgrade.
 5. Workshop: `gentle-ai` and `engram` are built from the clones into a staging dir.

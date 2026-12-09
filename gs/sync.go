@@ -2,9 +2,11 @@ package main
 
 import (
 	"crypto/sha256"
+	_ "embed"
 	"encoding/hex"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -479,9 +481,12 @@ func (s *syncRun) buildGpuiApp() {
 	s.step(label, err, out)
 }
 
+//go:embed gh-fetch.mjs
+var ghFetchPreload []byte
+
 // upgradeShell runs `gentle-shell upgrade --channel main` only when the shell
-// is behind GitHub main. The upgrade asks the GitHub API without a token (60
-// requests/hour per IP), so it must not run when there is nothing to do.
+// is behind GitHub main. The upgrade asks the GitHub API with a plain fetch and
+// no token, so gs preloads gh-fetch.mjs to send those calls through gh.
 func (s *syncRun) upgradeShell(version string) {
 	const label = "gentle-shell upgrade (main)"
 	built := mainBuildSHA(version)
@@ -491,10 +496,16 @@ func (s *syncRun) upgradeShell(version string) {
 	}
 	// Run from HOME: the upgrade's global pnpm install inherits the cwd, and a
 	// project's packageManager/pnpm-workspace.yaml there breaks it silently.
-	out, err := s.e.Output(s.e.Home, "gentle-shell", "upgrade", "--channel", "main")
-	if err != nil && strings.Contains(out, "HTTP 403") {
-		out += "\n(gentle-shell queries GitHub without a token: unauthenticated rate limit; gs sync again later)"
+	preload := filepath.Join(s.e.StateDir(), "gh-fetch.mjs")
+	if err := os.WriteFile(preload, ghFetchPreload, 0o644); err != nil {
+		s.step(label, err, "cannot write the gh fetch preload")
+		return
 	}
+	saved := s.e.ChildEnv
+	s.e.ChildEnv = append(append([]string(nil), saved...),
+		"NODE_OPTIONS="+strings.TrimSpace(os.Getenv("NODE_OPTIONS")+" --import="+(&url.URL{Scheme: "file", Path: preload}).String()))
+	out, err := s.e.Output(s.e.Home, "gentle-shell", "upgrade", "--channel", "main")
+	s.e.ChildEnv = saved
 	s.step(label, err, out)
 }
 
