@@ -2,9 +2,11 @@ package main
 
 import (
 	"crypto/sha256"
+	_ "embed"
 	"encoding/hex"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -436,7 +438,7 @@ func (s *syncRun) rebuildSelf() {
 }
 
 // MacAppRepos are synced on consumer hosts when their clean clone exists.
-var MacAppRepos = []string{"gentle-dot", "gentle-shell-desktop"}
+var MacAppRepos = []string{"gentle-dot", "gentle-shell-desktop", "gentle-shell-gpui"}
 
 func (s *syncRun) syncAppRepos() {
 	for _, repo := range MacAppRepos {
@@ -453,11 +455,38 @@ func (s *syncRun) syncAppRepos() {
 		out, err := s.e.Output(dir, "git", "pull", "-q", "--ff-only", "--tags", "origin", "main")
 		s.step(label, err, out)
 	}
+	s.buildGpuiApp()
 }
 
+// buildGpuiApp compiles the Rust desktop app from its clean clone so
+// target/release/gentle-shell-gpui is current after a sync. It runs on every
+// sync (not only when the pull moved main) because incremental cargo makes a
+// no-change build cheap, and it skips, like the pull, when the clone is dirty.
+func (s *syncRun) buildGpuiApp() {
+	const repo = "gentle-shell-gpui"
+	label := repo + " build (release)"
+	dir := filepath.Join(s.e.Clones(), repo)
+	if !isDir(filepath.Join(dir, ".git")) {
+		return
+	}
+	if _, err := exec.LookPath("cargo"); err != nil {
+		s.skip(label, "cargo not found on PATH")
+		return
+	}
+	if st, _ := s.e.StdoutOf(dir, "git", "status", "--porcelain"); st != "" {
+		s.skip(label, repo+" has local changes")
+		return
+	}
+	out, err := s.e.Output(dir, "cargo", "build", "--release", "-p", repo)
+	s.step(label, err, out)
+}
+
+//go:embed gh-fetch.mjs
+var ghFetchPreload []byte
+
 // upgradeShell runs `gentle-shell upgrade --channel main` only when the shell
-// is behind GitHub main. The upgrade asks the GitHub API without a token (60
-// requests/hour per IP), so it must not run when there is nothing to do.
+// is behind GitHub main. The upgrade asks the GitHub API with a plain fetch and
+// no token, so gs preloads gh-fetch.mjs to send those calls through gh.
 func (s *syncRun) upgradeShell(version string) {
 	const label = "gentle-shell upgrade (main)"
 	built := mainBuildSHA(version)
@@ -467,10 +496,16 @@ func (s *syncRun) upgradeShell(version string) {
 	}
 	// Run from HOME: the upgrade's global pnpm install inherits the cwd, and a
 	// project's packageManager/pnpm-workspace.yaml there breaks it silently.
-	out, err := s.e.Output(s.e.Home, "gentle-shell", "upgrade", "--channel", "main")
-	if err != nil && strings.Contains(out, "HTTP 403") {
-		out += "\n(gentle-shell queries GitHub without a token: unauthenticated rate limit; gs sync again later)"
+	preload := filepath.Join(s.e.StateDir(), "gh-fetch.mjs")
+	if err := os.WriteFile(preload, ghFetchPreload, 0o644); err != nil {
+		s.step(label, err, "cannot write the gh fetch preload")
+		return
 	}
+	saved := s.e.ChildEnv
+	s.e.ChildEnv = append(append([]string(nil), saved...),
+		"NODE_OPTIONS="+strings.TrimSpace(os.Getenv("NODE_OPTIONS")+" --import="+(&url.URL{Scheme: "file", Path: preload}).String()))
+	out, err := s.e.Output(s.e.Home, "gentle-shell", "upgrade", "--channel", "main")
+	s.e.ChildEnv = saved
 	s.step(label, err, out)
 }
 
