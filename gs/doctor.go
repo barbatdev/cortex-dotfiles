@@ -71,9 +71,9 @@ func checkHost(e *Env, r *report) {
 	if copies := pathCopies("gentle-shell"); len(copies) > 1 {
 		r.warn("gentle-shell copies", strings.Join(copies, ", ")+": gentle-shell upgrade updates one, PATH runs the first; remove the others")
 	}
-	// Consumer hosts go install into BinDir on purpose; only workshop builds must
-	// not be replaced by a stray go install.
-	if gobin, _ := e.StdoutOf("", "go", "env", "GOBIN"); isWorkshop(e) && samePath(gobin, e.BinDir()) {
+	// Both modes stage and verify managed builds. A host GOBIN pointing at
+	// BinDir lets go install outside sync replace those verified binaries.
+	if gobin, _ := e.StdoutOf("", "go", "env", "GOBIN"); samePath(gobin, e.BinDir()) {
 		r.warn("go env GOBIN", gobin+": any `go install` replaces gs-managed binaries; run: go env -u GOBIN")
 	}
 	for _, b := range Managed {

@@ -64,14 +64,41 @@ func TestDoctorWarnsOnStrayCopiesAndGOBIN(t *testing.T) {
 	}
 	contains(t, s.out.String(), "WARN stray copy "+filepath.Join(s.home, "go", "bin", "engram"))
 	contains(t, s.out.String(), "WARN stray copy "+s.env.Target("gentle-ai")+".pre-gw")
-	notContains(t, s.out.String(), "WARN go env GOBIN") // consumer installs there on purpose
+	contains(t, s.out.String(), "WARN go env GOBIN: "+s.env.BinDir()+": any `go install` replaces gs-managed binaries; run: go env -u GOBIN")
 }
 
 func TestWorkshopDoctorWarnsOnGOBINInBinDir(t *testing.T) {
 	s := workshopHost(t)
 	t.Setenv("GOBIN", s.env.BinDir())
-	cmdDoctor(s.env)
+	if err := cmdDoctor(s.env); err != nil {
+		t.Fatalf("warnings alone must not fail doctor: %v\n%s", err, s.out.String())
+	}
 	contains(t, s.out.String(), "WARN go env GOBIN")
+}
+
+func TestDoctorDoesNotWarnOnGOBINOutsideBinDir(t *testing.T) {
+	for _, mode := range []string{"consumer", "workshop"} {
+		for _, location := range []string{"unset", "other directory"} {
+			t.Run(mode+"/"+location, func(t *testing.T) {
+				var s *sandbox
+				if mode == "workshop" {
+					s = workshopHost(t)
+				} else {
+					s = newSandbox(t)
+					s.healthy()
+				}
+				gobin := ""
+				if location == "other directory" {
+					gobin = filepath.Join(s.home, "other-bin")
+				}
+				t.Setenv("GOBIN", gobin)
+				if err := cmdDoctor(s.env); err != nil {
+					t.Fatalf("healthy host must pass: %v\n%s", err, s.out.String())
+				}
+				notContains(t, s.out.String(), "WARN go env GOBIN")
+			})
+		}
+	}
 }
 
 func TestDoctorFailsWhenPathResolvesAnotherCopy(t *testing.T) {

@@ -65,13 +65,14 @@ const usage = `gs - gentle-shell on main, plus one disposable worktree per PR
 
   gs sync                  Bring gentle-shell, gentle-ai and engram to main the
                            same way on every host:
-                           - consumer: each tool's own main installer, ours last:
-                             gentle-shell upgrade --channel main (only when
-                             behind), then go install of the gentle-ai and engram
-                             main commits (GitHub main through gh), GOBIN=~/.local/bin
-                           - workshop: builds from the clean clones in ~/dev/gentle,
-                             verified (engram instance-id) and installed in
-                             ~/.local/bin; other steps run with GOBIN in quarantine
+                           - consumer: gentle-shell upgrade --channel main (only
+                             when behind), then pinned go installs of gentle-ai
+                             and engram into staging (GitHub main through gh)
+                           - workshop: builds from the clean clones in ~/dev/gentle
+                             into staging
+                           - both: verify staged binaries (version, engram
+                             instance-id), then atomically install in ~/.local/bin;
+                             other steps run with GOBIN in quarantine
                            - gentle-ai sync --agents claude-code (GS_SYNC_AGENTS=a,b
                              to change, GS_SKIP_AI_SYNC=1 to skip); workshop also
                              runs gentle-shell --isolated setup

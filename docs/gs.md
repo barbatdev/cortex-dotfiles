@@ -22,17 +22,15 @@ Plain `gs [args]` runs the official `gentle-shell` with the arguments unchanged 
 ## gs sync
 
 1. Preflight: `gh auth status`, `gh auth token`, `go`, and in consumer mode `gentle-shell`. If any of these fails, nothing is changed.
-2. Every later step runs with `GH_TOKEN`/`GITHUB_TOKEN` from `gh`, `GENTLE_AI_ENGRAM_BIN=~/.local/bin/engram`, `GENTLE_SHELL_NO_AUTO_SETUP=1` and a fixed `GOBIN`:
-   - Consumer: `GOBIN=~/.local/bin`, the one place `PATH`, the Engram service and the MCP configs use. Any `go install` by another step lands there too, and gs's own installs run after it.
-   - Workshop: `GOBIN=~/.local/share/gs/quarantine`, so no other step can replace the binaries gs builds.
+2. In both modes, later steps run with `GH_TOKEN`/`GITHUB_TOKEN` from `gh`, `GENTLE_AI_ENGRAM_BIN=~/.local/bin/engram`, `GENTLE_SHELL_NO_AUTO_SETUP=1` and `GOBIN=~/.local/share/gs/quarantine`. Unmanaged `go install` calls by those steps land in quarantine, not in `~/.local/bin`. Only gs's own pinned Go installs temporarily override `GOBIN` with a staging directory (see below).
 3. Sources:
    - Consumer: the main commit of `gentle-ai` and `engram`, resolved through `gh api`.
    - Workshop: clean clones in `~/dev/gentle`, fast-forwarded to `origin/main`.
-4. Consumer: each tool through its own installer, in this order:
+4. Consumer: upgrade the shell, then stage the managed Go binaries:
    - `gentle-shell upgrade --channel main`, only when the shell build is behind `gentle-pi` main. gentle-shell calls `api.github.com` with a plain, tokenless fetch, so gs preloads `gs/gh-fetch.mjs` (`NODE_OPTIONS=--import`) to send those calls through the authenticated `gh` CLI; no unauthenticated rate limit.
-   - `go install <module>/cmd/gentle-ai@<sha>` and `go install <module>/cmd/engram@<sha>`, where `<module>` is read from `go.mod` at that commit (a major bump such as gentle-ai v4 → v5 needs no change in gs).
+   - `go install <module>/cmd/gentle-ai@<sha>` and `go install <module>/cmd/engram@<sha>` each run with `GOBIN` set to a temporary staging directory, then restore quarantine for subsequent steps. `<module>` is read from `go.mod` at that commit (a major bump such as gentle-ai v4 → v5 needs no change in gs).
    - `gentle-ai upgrade` is not used: on the beta channel it installs Engram from the pre-v3 module path (Engram v1), and `GENTLE_AI_ENGRAM_BIN` does not cover upgrade.
-5. Workshop: `gentle-ai` and `engram` are built from the clones into a staging dir.
+5. Workshop: `gentle-ai` and `engram` are built from the clones into a staging dir. In both modes, each staged binary follows the same verification and installation path:
    - Before installing, the build must pass a check: `engram instance-id` for engram, and `version` for both.
    - Then the binary is installed in `~/.local/bin` as a regular file through an atomic rename. A symlink at that path is replaced, never followed.
 6. Workshop only: `pnpm install` in gentle-shell, `npm install` in the engram Pi plugin, and registration of `~/.pi/gentle-ai/dev-binary.json` (mode 0600).
@@ -52,10 +50,10 @@ Plain `gs [args]` runs the official `gentle-shell` with the arguments unchanged 
 
 It warns about:
 
-- `go env GOBIN` set to `~/.local/bin` (workshop only; consumer hosts install there on purpose).
+- `go env GOBIN` set to `~/.local/bin` on either mode: a `go install` outside sync can replace gs-managed binaries without verification. Run `go env -u GOBIN` to remove the persistent setting; unset any shell-level `GOBIN` override too.
 - Stray copies (`~/go/bin/<name>`, `~/.local/bin/<name>.pre-gw`).
 - More than one `gentle-shell` on `PATH` (for example a stale pnpm global copy): `gentle-shell upgrade` updates one and `PATH` may run another.
-- Anything left in the quarantine dir (workshop).
+- Anything left in the quarantine dir (both modes).
 - engram processes that still run an old binary.
 
 ## Worktree commands
