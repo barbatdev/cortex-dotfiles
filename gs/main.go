@@ -81,7 +81,9 @@ const usage = `gs - gentle-shell on main, plus one disposable worktree per PR
                              dotfiles clone (clean, on main only);
                              GS_SKIP_DOTFILES=1 skips both
                            - consumer: builds gentle-shell-gpui main when its
-                             clone exists; your work in the clone is not touched
+                             clone exists and, on macOS, installs it as
+                             /Applications/Gentle Shell.app (reopen the app to
+                             use it); your work in the clone is not touched
                            Ends with the gs doctor checks; any failure prints
                            INCOMPLETE and exits 1.
   gs doctor                Report everything on this host that differs from what

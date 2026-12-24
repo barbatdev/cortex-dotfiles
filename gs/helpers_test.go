@@ -32,6 +32,7 @@ func newSandbox(t *testing.T) *sandbox {
 	t.Setenv("PATH", s.stubs+":"+filepath.Join(s.home, ".local", "bin")+":/usr/bin:/bin:/usr/sbin:/sbin")
 	t.Setenv("CALLS", s.calls)
 	t.Setenv("GOBIN", "")
+	t.Setenv("GS_APPLICATIONS_DIR", filepath.Join(root, "Applications"))
 	s.env = &Env{Home: s.home, Stdout: &s.out, Stderr: &s.out}
 	return s
 }

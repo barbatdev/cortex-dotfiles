@@ -40,7 +40,9 @@ Plain `gs [args]` runs the official `gentle-shell` with the arguments unchanged 
    - Pulls the dotfiles clone when it is clean and on `main`. The live configs are symlinks into that clone, so otherwise it is left alone and the step says how many commits it is behind.
    - Rebuilds `gs` from dotfiles `main`, always.
 
-   Consumer hosts then pull the clean `gentle-dot` and `gentle-shell-desktop` clones and, when a `gentle-shell-gpui` clone exists, build that app from `main`. The binary is `~/.local/share/gs/src/gentle-shell-gpui/target/release/gentle-shell-gpui`; the installed `Gentle Shell.app` is not replaced.
+   Consumer hosts then pull the clean `gentle-dot` and `gentle-shell-desktop` clones and, when a `gentle-shell-gpui` clone exists, build that app and its server from `main`.
+
+   On macOS the build is packaged with the repo's `packaging/macos/bundle.sh` and replaces `/Applications/Gentle Shell.app` when it differs (`GS_APPLICATIONS_DIR` changes the folder). An open app keeps running the old version until you reopen it. The app still offers new releases: accepting one installs that release until the next `gs sync`.
 
    `gs` and `gentle-shell-gpui` are built in gs's own checkouts under `~/.local/share/gs/src`, fetched from the `origin` of your clones. Do not work there: every sync resets tracked files to `main`. Deleting them only costs a new download and a full build.
 10. Runs the `gs doctor` checks. Any failure prints `INCOMPLETE — failed: …` and exits 1.
