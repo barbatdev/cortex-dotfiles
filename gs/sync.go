@@ -517,7 +517,7 @@ func (s *syncRun) buildGpuiApp() {
 	}
 	src, out, err := s.ownCheckout(dir)
 	if err == nil {
-		out, err = s.e.Output(src, "cargo", "build", "--release", "-p", repo, "-p", "gentle-shell-server")
+		out, err = s.e.Output(src, "cargo", "build", "--release", "--target-dir", "target", "-p", repo, "-p", "gentle-shell-server")
 	}
 	if s.step(label, err, out) {
 		s.installGpuiApp(src)
@@ -566,7 +566,7 @@ func (s *syncRun) installGpuiApp(src string) {
 		return
 	}
 	built, dst := filepath.Join(src, "dist", gpuiApp), filepath.Join(apps, gpuiApp)
-	if sameApp(built, dst) {
+	if _, err := s.e.Output("", "diff", "-rq", built, dst); err == nil {
 		s.step(label, nil, "")
 		return
 	}
@@ -609,15 +609,6 @@ func (s *syncRun) swapApp(built, dst string) (string, error) {
 	}
 	os.RemoveAll(stage)
 	return "", nil
-}
-
-func sameApp(a, b string) bool {
-	for _, f := range []string{"MacOS/gentle-shell-gpui", "MacOS/gentle-shell-server", "Info.plist"} {
-		if same, _ := sameContent(filepath.Join(a, "Contents", f), filepath.Join(b, "Contents", f)); !same {
-			return false
-		}
-	}
-	return true
 }
 
 // cargoVersion reads the workspace version from a Cargo.toml.
