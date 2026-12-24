@@ -330,12 +330,21 @@ func gpuiClone(t *testing.T, s *sandbox) string {
 	}
 	git(t, dir, "init", "-q", "-b", "main")
 	os.WriteFile(filepath.Join(dir, "app.rs"), []byte("v1\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("dist\ntarget\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "Cargo.toml"), []byte("[workspace.package]\nversion = \"0.1.37\"\nrust-version = \"1.100\"\n"), 0o644)
+	s.script(filepath.Join(dir, "packaging", "macos", "bundle.sh"), `echo "bundle $*" >> "$CALLS"
+c="dist/Gentle Shell.app/Contents"; rm -rf dist; mkdir -p "$c/MacOS"
+cp "$GENTLE_BIN" "$c/MacOS/gentle-shell-gpui"; cp "$GENTLE_SERVER_BIN" "$c/MacOS/gentle-shell-server"
+echo "$2" > "$c/Info.plist"; cp icon "$c/icon"`)
+	os.WriteFile(filepath.Join(dir, "icon"), []byte("icon1\n"), 0o644)
+	s.stub("ditto", `cp -R "$1" "$2"`)
 	git(t, dir, "add", ".")
 	git(t, dir, "commit", "-q", "-m", "init")
 	bare := filepath.Join(s.home, "gpui.git")
 	git(t, dir, "clone", "-q", "--bare", dir, bare)
 	git(t, dir, "remote", "add", "origin", bare)
-	s.stub("cargo", `echo "cargo $* src=$(cat app.rs) cwd=$(pwd -P)" >> "$CALLS"; exit 0`)
+	s.stub("cargo", `echo "cargo $* src=$(cat app.rs) cwd=$(pwd -P)" >> "$CALLS"
+mkdir -p target/release; cp app.rs target/release/gentle-shell-gpui; echo server > target/release/gentle-shell-server`)
 	return dir
 }
 
@@ -351,7 +360,7 @@ func TestSyncBuildsTheGpuiAppFromMainWhileTheCloneHasWork(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	contains(t, s.readCalls(), "cargo build --release -p gentle-shell-gpui src=v1 cwd="+own)
+	contains(t, s.readCalls(), "cargo build --release --target-dir target -p gentle-shell-gpui -p gentle-shell-server src=v1 cwd="+own)
 	contains(t, s.out.String(), "gentle-shell-gpui build (release)  ok")
 	if got := fileBody(t, filepath.Join(dir, "app.rs")); got != "my work\n" {
 		t.Fatalf("local work was touched: %q", got)
@@ -404,4 +413,60 @@ func TestLsListsGpuiWorktrees(t *testing.T) {
 		t.Fatal(err)
 	}
 	contains(t, s.out.String(), "gpui-x")
+}
+
+func TestSyncInstallsTheGpuiAppFromMain(t *testing.T) {
+	s := consumerHost(t)
+	dir := gpuiClone(t, s)
+	apps := os.Getenv("GS_APPLICATIONS_DIR")
+	exe := filepath.Join(apps, "Gentle Shell.app", "Contents", "MacOS", "gentle-shell-gpui")
+	s.script(exe, "old release")
+	stale := filepath.Join(apps, "Gentle Shell.app", "stale")
+	os.WriteFile(stale, nil, 0o644)
+
+	if err := runSync(s); err != nil {
+		t.Fatalf("sync failed: %v\n%s", err, s.out.String())
+	}
+	if got := fileBody(t, exe); got != "v1\n" {
+		t.Fatalf("installed app is not main: %q", got)
+	}
+	if _, err := os.Stat(stale); err == nil {
+		t.Fatal("the bundle must be replaced whole")
+	}
+	contains(t, s.readCalls(), "-apple-darwin 0.1.37\n")
+	contains(t, s.out.String(), "Gentle Shell.app (main ")
+
+	// Unchanged main leaves the installed app alone.
+	before, _ := os.Stat(exe)
+	s.out.Reset()
+	if err := runSync(s); err != nil {
+		t.Fatalf("sync failed: %v\n%s", err, s.out.String())
+	}
+	if after, _ := os.Stat(exe); !os.SameFile(before, after) {
+		t.Fatal("an unchanged app was replaced")
+	}
+	notContains(t, s.out.String(), "Gentle Shell.app (main ")
+
+	// A change outside the binaries also counts.
+	pushMain(t, dir, "icon", "icon2\n")
+	if err := runSync(s); err != nil {
+		t.Fatalf("sync failed: %v\n%s", err, s.out.String())
+	}
+	if got := fileBody(t, filepath.Join(apps, "Gentle Shell.app", "Contents", "icon")); got != "icon2\n" {
+		t.Fatalf("new icon not installed: %q", got)
+	}
+
+	// A failed package step keeps the installed app.
+	s.script(filepath.Join(dir, "packaging", "macos", "bundle.sh"), "exit 1")
+	pushMain(t, dir, "app.rs", "v2\n")
+	if err := runSync(s); err == nil {
+		t.Fatal("sync must be incomplete when packaging fails")
+	}
+	if got := fileBody(t, exe); got != "v1\n" {
+		t.Fatalf("a failed package step changed the app: %q", got)
+	}
+	left, _ := os.ReadDir(apps)
+	if len(left) != 1 {
+		t.Fatalf("leftovers in %s: %v", apps, left)
+	}
 }

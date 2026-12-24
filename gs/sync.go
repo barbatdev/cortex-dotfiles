@@ -500,9 +500,10 @@ func (s *syncRun) syncAppRepos() {
 // GpuiRepo is built from gs's own checkout instead of pulled with MacAppRepos.
 const GpuiRepo = "gentle-shell-gpui"
 
-// buildGpuiApp compiles the Rust desktop app from main in gs's own checkout, on
-// hosts that have a gentle-shell-gpui clone. It runs on every sync because
-// incremental cargo makes a no-change build cheap.
+// buildGpuiApp compiles the Rust desktop app and its server from main in gs's
+// own checkout, on hosts that have a gentle-shell-gpui clone, and installs them
+// on macOS. It runs on every sync because incremental cargo makes a no-change
+// build cheap.
 func (s *syncRun) buildGpuiApp() {
 	const repo = GpuiRepo
 	label := repo + " build (release)"
@@ -516,9 +517,112 @@ func (s *syncRun) buildGpuiApp() {
 	}
 	src, out, err := s.ownCheckout(dir)
 	if err == nil {
-		out, err = s.e.Output(src, "cargo", "build", "--release", "-p", repo)
+		out, err = s.e.Output(src, "cargo", "build", "--release", "--target-dir", "target", "-p", repo, "-p", "gentle-shell-server")
 	}
-	s.step(label, err, out)
+	if s.step(label, err, out) {
+		s.installGpuiApp(src)
+	}
+}
+
+const gpuiApp = "Gentle Shell.app"
+
+// applicationsDir is where the desktop app is installed, or "" on hosts that
+// cannot run a macOS bundle.
+func applicationsDir() string {
+	if dir := os.Getenv("GS_APPLICATIONS_DIR"); dir != "" {
+		return dir
+	}
+	if runtime.GOOS == "darwin" {
+		return "/Applications"
+	}
+	return ""
+}
+
+// installGpuiApp packages the binaries built in src with the repo's own script
+// and replaces the installed app when they differ. Like the app's updater, it
+// swaps the whole bundle by rename, so a running app keeps working until it is
+// reopened.
+func (s *syncRun) installGpuiApp(src string) {
+	const label = gpuiApp + " (main)"
+	apps := applicationsDir()
+	if apps == "" {
+		return
+	}
+	version, err := cargoVersion(filepath.Join(src, "Cargo.toml"))
+	if err != nil {
+		s.step(label, err, "")
+		return
+	}
+	triple := "aarch64-apple-darwin"
+	if runtime.GOARCH == "amd64" {
+		triple = "x86_64-apple-darwin"
+	}
+	out, err := s.e.Output(src, "env",
+		"GENTLE_BIN=target/release/gentle-shell-gpui",
+		"GENTLE_SERVER_BIN=target/release/gentle-shell-server",
+		"bash", "packaging/macos/bundle.sh", triple, version)
+	if err != nil {
+		s.step(label, err, out)
+		return
+	}
+	built, dst := filepath.Join(src, "dist", gpuiApp), filepath.Join(apps, gpuiApp)
+	if _, err := s.e.Output("", "diff", "-rq", built, dst); err == nil {
+		s.step(label, nil, "")
+		return
+	}
+	out, err = s.swapApp(built, dst)
+	if !s.step(label, err, out) {
+		return
+	}
+	sha, _ := s.e.StdoutOf(src, "git", "rev-parse", "--short", "HEAD")
+	s.changed = append(s.changed, fmt.Sprintf("%s (main %s; reopen the app to use it)", gpuiApp, sha))
+}
+
+// swapApp copies built beside dst and renames it into place. The old bundle is
+// put back when the second rename fails.
+func (s *syncRun) swapApp(built, dst string) (string, error) {
+	apps := filepath.Dir(dst)
+	if err := os.MkdirAll(apps, 0o755); err != nil {
+		return "", err
+	}
+	stage, err := os.MkdirTemp(apps, ".gs-app-")
+	if err != nil {
+		return "", err
+	}
+	staged, old := filepath.Join(stage, "new.app"), filepath.Join(stage, "old.app")
+	if out, err := s.e.Output("", "ditto", built, staged); err != nil {
+		os.RemoveAll(stage)
+		return out, err
+	}
+	if err := os.Rename(dst, old); err != nil && !os.IsNotExist(err) {
+		os.RemoveAll(stage)
+		return "", err
+	}
+	if err := os.Rename(staged, dst); err != nil {
+		if isDir(old) {
+			if back := os.Rename(old, dst); back != nil {
+				return "", fmt.Errorf("%w; the previous app is in %s", err, old)
+			}
+		}
+		os.RemoveAll(stage)
+		return "", err
+	}
+	os.RemoveAll(stage)
+	return "", nil
+}
+
+// cargoVersion reads the workspace version from a Cargo.toml.
+func cargoVersion(path string) (string, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	for _, l := range strings.Split(string(b), "\n") {
+		if v, ok := strings.CutPrefix(l, `version = "`); ok {
+			return strings.TrimSuffix(strings.TrimSpace(v), `"`), nil
+		}
+	}
+	return "", fmt.Errorf("no version in %s", path)
 }
 
 //go:embed gh-fetch.mjs
