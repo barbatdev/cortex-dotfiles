@@ -255,24 +255,60 @@ func dotfilesClone(t *testing.T, s *sandbox) string {
 	return dir
 }
 
-func TestSyncRebuildsItselfFromTheDotfilesCloneOnMain(t *testing.T) {
-	s := consumerHost(t)
-	dir := dotfilesClone(t, s)
+// stubGoBuild makes `go build` install the gs source it was run on.
+func stubGoBuild(t *testing.T, s *sandbox) {
+	t.Helper()
 	prev := strings.TrimPrefix(fileBody(t, filepath.Join(s.stubs, "go")), "#!/bin/sh\n")
-	s.stub("go", `if [ "$1" = build ]; then echo "go $*" >> "$CALLS"; printf '#!/bin/sh\necho gs-built\n' > "$5"; chmod +x "$5"; exit 0; fi
+	s.stub("go", `if [ "$1" = build ]; then echo "go $*" >> "$CALLS"; cp main.go "$5"; chmod +x "$5"; exit 0; fi
 `+prev)
+}
+
+// pushMain commits body as file on the main branch of dir and pushes it.
+func pushMain(t *testing.T, dir, file, body string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, file), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-q", "-m", "update "+file)
+	git(t, dir, "push", "-q", "origin", "main")
+}
+
+func TestSyncRebuildsItselfFromMainWhenTheDotfilesCloneIsClean(t *testing.T) {
+	s := consumerHost(t)
+	dotfilesClone(t, s)
+	stubGoBuild(t, s)
 	if err := runSync(s); err != nil {
 		t.Fatalf("sync failed: %v\n%s", err, s.out.String())
 	}
 	contains(t, s.readCalls(), "go build -trimpath -buildvcs=false -o")
-	contains(t, fileBody(t, s.env.Target("gs")), "gs-built")
-	// A feature branch is never installed as gs.
-	os.Remove(s.env.Target("gs"))
-	git(t, dir, "checkout", "-q", "-b", "feat/x")
-	runSync(s)
-	if exists(s.env.Target("gs")) {
-		t.Fatal("gs must not be rebuilt from a branch other than main")
+	contains(t, fileBody(t, s.env.Target("gs")), "package main")
+}
+
+func TestSyncRebuildsItselfFromMainWhileTheDotfilesCloneHasWork(t *testing.T) {
+	s := consumerHost(t)
+	dir := dotfilesClone(t, s)
+	stubGoBuild(t, s)
+	git(t, dir, "branch", "feat/x")
+	pushMain(t, dir, "gs/main.go", "package main // new main\n")
+	git(t, dir, "checkout", "-q", "feat/x")
+	work := filepath.Join(dir, "gs", "main.go")
+	os.WriteFile(work, []byte("package main // my work\n"), 0o644)
+
+	if err := runSync(s); err != nil {
+		t.Fatalf("sync failed: %v\n%s", err, s.out.String())
 	}
+	if got := fileBody(t, s.env.Target("gs")); got != "package main // new main\n" {
+		t.Fatalf("gs must be built from origin/main, got %q", got)
+	}
+	if got := fileBody(t, work); got != "package main // my work\n" {
+		t.Fatalf("local work was touched: %q", got)
+	}
+	contains(t, s.out.String(), "skipped ("+dir+" has local changes; 1 commits behind origin/main)")
+
+	git(t, dir, "checkout", "-q", "--", ".")
+	runSync(s)
+	contains(t, s.out.String(), `skipped (`+dir+` is on "feat/x", not main; 1 commits behind origin/main)`)
 }
 
 func TestSyncBuildsFromTheModulePathInThePinnedGoMod(t *testing.T) {
@@ -284,44 +320,61 @@ func TestSyncBuildsFromTheModulePathInThePinnedGoMod(t *testing.T) {
 	contains(t, s.readCalls(), "go install github.com/gentleman-programming/gentle-ai/v6/cmd/gentle-ai@"+aiSHA)
 }
 
-// gpuiClone creates a fake gentle-shell-gpui clone with git and cargo stubs.
-// gitStatus makes `git status --porcelain` report the given dirty output.
-func gpuiClone(t *testing.T, s *sandbox, gitStatus string) string {
+// gpuiClone creates the user's gentle-shell-gpui clone with a bare origin. The
+// cargo stub records where it runs and the source it sees.
+func gpuiClone(t *testing.T, s *sandbox) string {
 	t.Helper()
-	repo := filepath.Join(s.home, "dev", "gentle", "gentle-shell-gpui")
-	if err := os.MkdirAll(filepath.Join(repo, ".git"), 0o755); err != nil {
+	dir := filepath.Join(s.home, "dev", "gentle", "gentle-shell-gpui")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	s.stub("git", `case "$*" in
-  "status --porcelain") printf '%s' "`+gitStatus+`"; exit 0 ;;
-esac
-echo "git $* cwd=$(pwd -P)" >> "$CALLS"; exit 0`)
-	s.stub("cargo", `echo "cargo $* cwd=$(pwd)" >> "$CALLS"; exit 0`)
-	return repo
+	git(t, dir, "init", "-q", "-b", "main")
+	os.WriteFile(filepath.Join(dir, "app.rs"), []byte("v1\n"), 0o644)
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-q", "-m", "init")
+	bare := filepath.Join(s.home, "gpui.git")
+	git(t, dir, "clone", "-q", "--bare", dir, bare)
+	git(t, dir, "remote", "add", "origin", bare)
+	s.stub("cargo", `echo "cargo $* src=$(cat app.rs) cwd=$(pwd -P)" >> "$CALLS"; exit 0`)
+	return dir
 }
 
-func TestSyncBuildsTheGpuiAppFromItsCleanClone(t *testing.T) {
+func TestSyncBuildsTheGpuiAppFromMainWhileTheCloneHasWork(t *testing.T) {
 	s := consumerHost(t)
-	repo := gpuiClone(t, s, "")
+	dir := gpuiClone(t, s)
+	git(t, dir, "checkout", "-q", "-b", "feat/x")
+	os.WriteFile(filepath.Join(dir, "app.rs"), []byte("my work\n"), 0o644)
 	if err := runSync(s); err != nil {
 		t.Fatalf("sync failed: %v\n%s", err, s.out.String())
 	}
-	// macOS TempDir is a symlink and the stub resolves it, so compare the
-	// symlink-free path.
-	real, err := filepath.EvalSymlinks(repo)
+	own, err := filepath.EvalSymlinks(filepath.Join(s.env.StateDir(), "src", "gentle-shell-gpui"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	contains(t, s.readCalls(), "cargo build --release -p gentle-shell-gpui cwd="+real)
-}
+	contains(t, s.readCalls(), "cargo build --release -p gentle-shell-gpui src=v1 cwd="+own)
+	contains(t, s.out.String(), "gentle-shell-gpui build (release)  ok")
+	if got := fileBody(t, filepath.Join(dir, "app.rs")); got != "my work\n" {
+		t.Fatalf("local work was touched: %q", got)
+	}
 
-func TestSyncSkipsTheGpuiBuildWhenTheCloneHasLocalChanges(t *testing.T) {
-	s := consumerHost(t)
-	gpuiClone(t, s, " M crates/server/src/tailnet.rs")
+	// The next sync follows main, even if a build edited a tracked file.
+	os.WriteFile(filepath.Join(own, "app.rs"), []byte("edited by a build\n"), 0o644)
+	git(t, dir, "stash", "-q")
+	git(t, dir, "checkout", "-q", "main")
+	pushMain(t, dir, "app.rs", "v2\n")
 	if err := runSync(s); err != nil {
 		t.Fatalf("sync failed: %v\n%s", err, s.out.String())
 	}
+	contains(t, s.readCalls(), "src=v2 cwd="+own)
+}
+
+func TestSyncReportsAGpuiFetchFailureWithoutBuilding(t *testing.T) {
+	s := consumerHost(t)
+	dir := gpuiClone(t, s)
+	git(t, dir, "remote", "set-url", "origin", filepath.Join(s.home, "missing.git"))
+	if err := runSync(s); err == nil {
+		t.Fatal("sync must be incomplete when main cannot be fetched")
+	}
+	contains(t, s.out.String(), "gentle-shell-gpui build (release)  FAILED")
 	notContains(t, s.readCalls(), "cargo")
-	contains(t, s.out.String(), "gentle-shell-gpui build (release)")
-	contains(t, s.out.String(), "has local changes")
 }

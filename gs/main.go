@@ -77,8 +77,11 @@ const usage = `gs - gentle-shell on main, plus one disposable worktree per PR
                              to change, GS_SKIP_AI_SYNC=1 to skip); workshop also
                              runs gentle-shell --isolated setup
                            - restarts the Engram service when Engram changed
-                           - pulls the dotfiles clone (clean, on main only;
-                             GS_SKIP_DOTFILES=1 skips)
+                           - rebuilds gs from dotfiles main and pulls the
+                             dotfiles clone (clean, on main only);
+                             GS_SKIP_DOTFILES=1 skips both
+                           - consumer: builds gentle-shell-gpui main when its
+                             clone exists; your work in the clone is not touched
                            Ends with the gs doctor checks; any failure prints
                            INCOMPLETE and exits 1.
   gs doctor                Report everything on this host that differs from what

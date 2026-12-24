@@ -102,9 +102,7 @@ func cmdSync(e *Env) error {
 	if engramChanged || len(staleEngramProcesses(e)) > 0 {
 		restartEngramService(s)
 	}
-	if s.syncDotfiles() {
-		s.rebuildSelf()
-	}
+	s.syncDotfiles()
 	if !ws {
 		s.syncAppRepos()
 	}
@@ -379,43 +377,84 @@ func restartEngramService(s *syncRun) {
 	s.step(label, err, out)
 }
 
-// syncDotfiles pulls the dotfiles clone when it is clean and on main, and
-// reports whether the clone is now current main (gs may rebuild from it).
-func (s *syncRun) syncDotfiles() bool {
+// ownCheckout brings gs's own copy of the repo cloned at dir to that clone's
+// origin main and returns its path. Nobody works in the copy, so the user's
+// branch and local changes in dir neither block a build nor get touched by it.
+func (s *syncRun) ownCheckout(dir string) (path, out string, err error) {
+	url, err := s.e.StdoutOf(dir, "git", "remote", "get-url", "origin")
+	if err != nil {
+		return "", "", fmt.Errorf("%s has no origin remote", dir)
+	}
+	path = filepath.Join(s.e.StateDir(), "src", filepath.Base(dir))
+	if err := os.MkdirAll(path, 0o755); err != nil {
+		return "", "", err
+	}
+	for _, args := range [][]string{
+		{"init", "-q"},
+		{"fetch", "-q", "--tags", url, "main"},
+		{"checkout", "-q", "--force", "--detach", "FETCH_HEAD"},
+	} {
+		if out, err := s.e.Output(path, "git", args...); err != nil {
+			return "", out, err
+		}
+	}
+	return path, "", nil
+}
+
+// syncDotfiles rebuilds gs from main and pulls the dotfiles clone. The live
+// configs are symlinks into that clone, so it is only pulled when it is clean
+// and on main; otherwise the sync says how far behind it is.
+func (s *syncRun) syncDotfiles() {
 	const label = "dotfiles"
 	dir := s.e.DotfilesDir()
 	switch {
 	case os.Getenv("GS_SKIP_DOTFILES") == "1":
 		s.skip(label, "GS_SKIP_DOTFILES=1")
-		return false
+		return
 	case !isDir(filepath.Join(dir, ".git")):
 		s.skip(label, "no clone at "+dir)
-		return false
+		return
 	}
+	s.pullDotfiles(label, dir)
+	s.rebuildSelf(dir)
+}
+
+func (s *syncRun) pullDotfiles(label, dir string) {
+	why := ""
 	if st, _ := s.e.StdoutOf(dir, "git", "status", "--porcelain"); st != "" {
-		s.skip(label, dir+" has local changes")
-		return false
+		why = dir + " has local changes"
+	} else if br, _ := s.e.StdoutOf(dir, "git", "branch", "--show-current"); br != "main" {
+		why = fmt.Sprintf("%s is on %q, not main", dir, br)
 	}
-	if br, _ := s.e.StdoutOf(dir, "git", "branch", "--show-current"); br != "main" {
-		s.skip(label, fmt.Sprintf("%s is on %q, not main", dir, br))
-		return false
+	if why != "" {
+		if _, err := s.e.Output(dir, "git", "fetch", "-q", "origin"); err == nil {
+			if n, err := s.e.StdoutOf(dir, "git", "rev-list", "--count", "HEAD..origin/main"); err == nil {
+				why += "; " + n + " commits behind origin/main"
+			}
+		}
+		s.skip(label, why)
+		return
 	}
 	old, _ := s.e.StdoutOf(dir, "git", "rev-parse", "--short", "HEAD")
 	out, err := s.e.Output(dir, "git", "pull", "-q", "--ff-only", "origin", "main")
 	if !s.step(label, err, out) {
-		return false
+		return
 	}
 	if cur, _ := s.e.StdoutOf(dir, "git", "rev-parse", "--short", "HEAD"); cur != old {
 		s.changed = append(s.changed, fmt.Sprintf("dotfiles (%s -> %s)", old, cur))
 	}
-	return true
 }
 
-// rebuildSelf builds gs from the dotfiles clone (current main) and installs it
-// as ~/.local/bin/gs. -trimpath and -buildvcs=false make the bytes depend only
-// on the source and the toolchain, so an unchanged source changes nothing.
-func (s *syncRun) rebuildSelf() {
+// rebuildSelf builds gs from dotfiles main, in gs's own checkout, and installs
+// it as ~/.local/bin/gs. -trimpath and -buildvcs=false make the bytes depend
+// only on the source and the toolchain, so an unchanged source changes nothing.
+func (s *syncRun) rebuildSelf(dotfiles string) {
 	const label = "gs (self)"
+	src, out, err := s.ownCheckout(dotfiles)
+	if err != nil {
+		s.step(label, err, out)
+		return
+	}
 	stage, err := os.MkdirTemp(s.e.StateDir(), "build-")
 	if err != nil {
 		s.step(label, err, "")
@@ -423,7 +462,7 @@ func (s *syncRun) rebuildSelf() {
 	}
 	defer os.RemoveAll(stage)
 	built := filepath.Join(stage, "gs")
-	out, err := s.e.Output(filepath.Join(s.e.DotfilesDir(), "gs"), "go", "build", "-trimpath", "-buildvcs=false", "-o", built, ".")
+	out, err = s.e.Output(filepath.Join(src, "gs"), "go", "build", "-trimpath", "-buildvcs=false", "-o", built, ".")
 	if !s.step(label, err, out) {
 		return
 	}
@@ -438,7 +477,7 @@ func (s *syncRun) rebuildSelf() {
 }
 
 // MacAppRepos are synced on consumer hosts when their clean clone exists.
-var MacAppRepos = []string{"gentle-dot", "gentle-shell-desktop", "gentle-shell-gpui"}
+var MacAppRepos = []string{"gentle-dot", "gentle-shell-desktop"}
 
 func (s *syncRun) syncAppRepos() {
 	for _, repo := range MacAppRepos {
@@ -458,10 +497,9 @@ func (s *syncRun) syncAppRepos() {
 	s.buildGpuiApp()
 }
 
-// buildGpuiApp compiles the Rust desktop app from its clean clone so
-// target/release/gentle-shell-gpui is current after a sync. It runs on every
-// sync (not only when the pull moved main) because incremental cargo makes a
-// no-change build cheap, and it skips, like the pull, when the clone is dirty.
+// buildGpuiApp compiles the Rust desktop app from main in gs's own checkout, on
+// hosts that have a gentle-shell-gpui clone. It runs on every sync because
+// incremental cargo makes a no-change build cheap.
 func (s *syncRun) buildGpuiApp() {
 	const repo = "gentle-shell-gpui"
 	label := repo + " build (release)"
@@ -473,11 +511,10 @@ func (s *syncRun) buildGpuiApp() {
 		s.skip(label, "cargo not found on PATH")
 		return
 	}
-	if st, _ := s.e.StdoutOf(dir, "git", "status", "--porcelain"); st != "" {
-		s.skip(label, repo+" has local changes")
-		return
+	src, out, err := s.ownCheckout(dir)
+	if err == nil {
+		out, err = s.e.Output(src, "cargo", "build", "--release", "-p", repo)
 	}
-	out, err := s.e.Output(dir, "cargo", "build", "--release", "-p", repo)
 	s.step(label, err, out)
 }
 
