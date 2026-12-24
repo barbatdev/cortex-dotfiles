@@ -68,6 +68,11 @@ func checkHost(e *Env, r *report) {
 		v, _ := e.StdoutOf("", p, "--version")
 		r.ok("gentle-shell", firstLine(v))
 	}
+	if copies := pathCopies("gentle-shell"); len(copies) > 1 {
+		r.warn("gentle-shell copies", strings.Join(copies, ", ")+": gentle-shell upgrade updates one, PATH runs the first; remove the others")
+	}
+	// Both modes stage and verify managed builds. A host GOBIN pointing at
+	// BinDir lets go install outside sync replace those verified binaries.
 	if gobin, _ := e.StdoutOf("", "go", "env", "GOBIN"); samePath(gobin, e.BinDir()) {
 		r.warn("go env GOBIN", gobin+": any `go install` replaces gs-managed binaries; run: go env -u GOBIN")
 	}
@@ -110,6 +115,26 @@ func checkManaged(e *Env, r *report, name string) {
 	}
 	v, _ := e.StdoutOf("", target, "version")
 	r.ok(name, firstLine(v))
+}
+
+// pathCopies lists every distinct executable named name on PATH, in PATH order.
+func pathCopies(name string) []string {
+	var out []string
+	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
+		p := filepath.Join(dir, name)
+		fi, err := os.Stat(p)
+		if err != nil || !fi.Mode().IsRegular() || fi.Mode()&0o111 == 0 {
+			continue
+		}
+		dup := false
+		for _, q := range out {
+			dup = dup || samePath(p, q)
+		}
+		if !dup {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // strayCopies are other builds of a managed binary that could shadow it later.

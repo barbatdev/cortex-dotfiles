@@ -134,7 +134,9 @@ func issueHost(t *testing.T, assignees, prs string) *sandbox {
   "api user") echo me ;;
   "pr list") printf '`+prs+`' ;;
 esac`)
+	shellCheckout(t, filepath.Join(s.env.Clones(), "gentle-shell"))
 	captureExec(t)
+	chdir(t, s.home) // issue changes into the worktree; restore afterwards
 	return s
 }
 
@@ -144,7 +146,25 @@ func TestIssueAssignedOnlyToYouPasses(t *testing.T) {
 		t.Fatalf("own assignment must pass: %v", err)
 	}
 	contains(t, s.out.String(), "feat/9-slow-sync")
-	contains(t, s.out.String(), "kickoff: Take Gentleman-Programming/gentle-ai issue #9 using the cortex-maintainer-delivery skill")
+}
+
+func TestIssueOnNonShellRepoOpensPiInTheWorktreeWithKickoff(t *testing.T) {
+	s := issueHost(t, "me", "")
+	var dir, name string
+	var args []string
+	ExecHook = func(_, n string, a []string) error { dir, _ = os.Getwd(); name, args = n, a; return nil }
+	if err := cmdIssue(s.env, []string{"ai", "9"}); err != nil {
+		t.Fatalf("issue failed: %v\n%s", err, s.out.String())
+	}
+	tree, _ := filepath.EvalSymlinks(filepath.Join(s.env.Trees(), "gentle-ai-issue-9"))
+	if got, _ := filepath.EvalSymlinks(dir); got != tree {
+		t.Fatalf("Pi must start in the worktree %s, got %s", tree, got)
+	}
+	if name != "node" || len(args) != 3 || args[1] != "--isolated" ||
+		!strings.HasPrefix(args[2], "Take Gentleman-Programming/gentle-ai issue #9 using the cortex-maintainer-delivery skill") {
+		t.Fatalf("want Pi --isolated with the kickoff prompt, got %s %q", name, args)
+	}
+	notContains(t, s.out.String(), "kickoff:")
 }
 
 func TestIssueAssignedToOthersStopsAndNamesOnlyThem(t *testing.T) {

@@ -166,18 +166,17 @@ func issuePrompt(repo, num, branch string) string {
 	return fmt.Sprintf("Take %s/%s issue #%s using the cortex-maintainer-delivery skill, loading it first (never the plain maintainer-delivery skill): run its preflight, read the issue and repo conventions, then present a kickoff plan (expected behavior, approach, out of scope, branch %s) in Spanish and STOP. Do not implement, edit files, or commit: implementation starts only after the user explicitly approves the plan. Claiming, commenting, pushing, and opening the PR stay mine.", Org, repo, num, branch)
 }
 
-// openOrFinish opens Pi on a gentle-shell worktree with a kickoff prompt;
-// other repos print where to go and the prompt to paste.
+// openOrFinish opens Pi in the worktree with the kickoff prompt. A gentle-shell
+// worktree loads its own code (gs run); any other repo opens Pi the way plain
+// gs does, with the worktree as working directory.
 func openOrFinish(e *Env, repo, path, prompt string) error {
+	if err := os.Chdir(path); err != nil {
+		return err
+	}
 	if repo == "gentle-shell" {
-		if err := os.Chdir(path); err != nil {
-			return err
-		}
 		return cmdRun(e, []string{prompt})
 	}
-	finish(e, path)
-	fmt.Fprintf(e.Stdout, "  kickoff: %s\n", prompt)
-	return nil
+	return cmdLaunch(e, []string{prompt})
 }
 
 func cmdPr(e *Env, args []string) error {

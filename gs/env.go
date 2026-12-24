@@ -13,8 +13,9 @@ import (
 // Org is the GitHub organization of every Gentle repository gs manages.
 const Org = "Gentleman-Programming"
 
-// Managed binaries: gs is their only installer and places them as regular
-// files in BinDir. Nothing else may replace them (see quarantine in sync.go).
+// Managed binaries live in BinDir. Consumer hosts use pinned main go installs;
+// workshop hosts build local clones. Both stage, verify, then atomically install
+// regular files into BinDir (see cmdSync).
 var Managed = []Binary{
 	{Name: "gentle-ai", Repo: "gentle-ai", Module: "github.com/gentleman-programming/gentle-ai/v5", Pkg: "cmd/gentle-ai"},
 	{Name: "engram", Repo: "engram", Module: "github.com/Gentleman-Programming/engram/v3", Pkg: "cmd/engram"},

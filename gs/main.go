@@ -65,13 +65,14 @@ const usage = `gs - gentle-shell on main, plus one disposable worktree per PR
 
   gs sync                  Bring gentle-shell, gentle-ai and engram to main the
                            same way on every host:
-                           - gentle-ai and engram are built by gs from one pinned
-                             commit (GitHub main through gh; workshop: the clean
-                             clones in ~/dev/gentle), verified (engram instance-id)
-                             and installed in ~/.local/bin as regular files
-                           - every other step runs with GOBIN in a quarantine dir,
-                             so no other installer can replace them
-                           - gentle-shell upgrade runs only when behind main
+                           - consumer: gentle-shell upgrade --channel main (only
+                             when behind), then pinned go installs of gentle-ai
+                             and engram into staging (GitHub main through gh)
+                           - workshop: builds from the clean clones in ~/dev/gentle
+                             into staging
+                           - both: verify staged binaries (version, engram
+                             instance-id), then atomically install in ~/.local/bin;
+                             other steps run with GOBIN in quarantine
                            - gentle-ai sync --agents claude-code (GS_SYNC_AGENTS=a,b
                              to change, GS_SKIP_AI_SYNC=1 to skip); workshop also
                              runs gentle-shell --isolated setup
@@ -84,12 +85,13 @@ const usage = `gs - gentle-shell on main, plus one disposable worktree per PR
                            gs installs; changes nothing
 
   gs pr [repo] <n>         Review PR <n>: worktree (reused and updated if it
-                           exists), then Pi on it for shell PRs
+                           exists), then Pi on it with the review prompt
   gs issue [repo] <n>      Start issue <n>: race check (stops if the issue is
                            closed, assigned to someone other than you, or
                            referenced by an open PR; GS_FORCE=1 skips it), branch
-                           <type>/<n>-<slug> from origin/main, then Pi on it for
-                           shell issues
+                           <type>/<n>-<slug> from origin/main, then Pi on it with
+                           the kickoff prompt (any repo; gentle-shell loads the
+                           worktree's own code)
   gs new <repo> <name>     New branch <name> from fresh origin/main
   gs review <repo> <pr>    Check out someone else's PR to test or review it
   gs base <repo>           Clean origin/main worktree, to compare failures

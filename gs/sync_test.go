@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -138,6 +139,35 @@ func TestSyncPassesGhTokenToGentleShell(t *testing.T) {
 	contains(t, s.readCalls(), "token=tok")
 }
 
+// gentle-shell upgrade asks api.github.com without a token (60 requests/hour
+// per IP). gs routes those calls through the authenticated gh CLI instead.
+func TestSyncRoutesShellUpgradeGitHubAPICallsThroughGh(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node not on PATH")
+	}
+	s := consumerHost(t)
+	os.Symlink(node, filepath.Join(s.stubs, "node"))
+	s.stub("gh", `case "$*" in
+  "auth status") exit 0 ;;
+  "auth token") echo tok ;;
+  "api repos/Gentleman-Programming/gentle-pi/commits/main --jq .sha") echo `+shellSHA+` ;;
+  "api repos/Gentleman-Programming/gentle-shell/commits/main -H Accept: application/vnd.github.sha") printf `+shellSHA+` ;;
+  *commits/main*) echo `+aiSHA+` ;;
+  *go.mod*) printf 'module github.com/gentleman-programming/gentle-ai/v5\n' ;;
+  *) echo "unexpected gh $*" >&2; exit 1 ;;
+esac`)
+	s.stub("gentle-shell", `case "$1" in
+  --version) echo "gentle-shell 4.5.1-main.111111111111" ;;
+  upgrade) node -e '
+    fetch("https://api.github.com/repos/Gentleman-Programming/gentle-shell/commits/main",
+      { headers: { Accept: "application/vnd.github.sha", "User-Agent": "gentle-shell" } })
+      .then(async (r) => console.log("status=" + r.status + " sha=" + (await r.text())))' >> "$CALLS" 2>&1 ;;
+esac`)
+	runSync(s)
+	contains(t, s.readCalls(), "status=200 sha="+shellSHA+"\n")
+}
+
 // pnpm reads packageManager and workspace files from its cwd, so the upgrade
 // must not inherit the directory gs sync was started from.
 func TestSyncRunsShellUpgradeFromHome(t *testing.T) {
@@ -252,4 +282,46 @@ func TestSyncBuildsFromTheModulePathInThePinnedGoMod(t *testing.T) {
 		t.Fatalf("sync failed: %v\n%s", err, s.out.String())
 	}
 	contains(t, s.readCalls(), "go install github.com/gentleman-programming/gentle-ai/v6/cmd/gentle-ai@"+aiSHA)
+}
+
+// gpuiClone creates a fake gentle-shell-gpui clone with git and cargo stubs.
+// gitStatus makes `git status --porcelain` report the given dirty output.
+func gpuiClone(t *testing.T, s *sandbox, gitStatus string) string {
+	t.Helper()
+	repo := filepath.Join(s.home, "dev", "gentle", "gentle-shell-gpui")
+	if err := os.MkdirAll(filepath.Join(repo, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s.stub("git", `case "$*" in
+  "status --porcelain") printf '%s' "`+gitStatus+`"; exit 0 ;;
+esac
+echo "git $* cwd=$(pwd -P)" >> "$CALLS"; exit 0`)
+	s.stub("cargo", `echo "cargo $* cwd=$(pwd)" >> "$CALLS"; exit 0`)
+	return repo
+}
+
+func TestSyncBuildsTheGpuiAppFromItsCleanClone(t *testing.T) {
+	s := consumerHost(t)
+	repo := gpuiClone(t, s, "")
+	if err := runSync(s); err != nil {
+		t.Fatalf("sync failed: %v\n%s", err, s.out.String())
+	}
+	// macOS TempDir is a symlink and the stub resolves it, so compare the
+	// symlink-free path.
+	real, err := filepath.EvalSymlinks(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	contains(t, s.readCalls(), "cargo build --release -p gentle-shell-gpui cwd="+real)
+}
+
+func TestSyncSkipsTheGpuiBuildWhenTheCloneHasLocalChanges(t *testing.T) {
+	s := consumerHost(t)
+	gpuiClone(t, s, " M crates/server/src/tailnet.rs")
+	if err := runSync(s); err != nil {
+		t.Fatalf("sync failed: %v\n%s", err, s.out.String())
+	}
+	notContains(t, s.readCalls(), "cargo")
+	contains(t, s.out.String(), "gentle-shell-gpui build (release)")
+	contains(t, s.out.String(), "has local changes")
 }
