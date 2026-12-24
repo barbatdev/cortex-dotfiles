@@ -391,7 +391,7 @@ func (s *syncRun) ownCheckout(dir string) (path, out string, err error) {
 	}
 	for _, args := range [][]string{
 		{"init", "-q"},
-		{"fetch", "-q", "--tags", url, "main"},
+		{"fetch", "-q", "--no-tags", url, "main"},
 		{"checkout", "-q", "--force", "--detach", "FETCH_HEAD"},
 	} {
 		if out, err := s.e.Output(path, "git", args...); err != nil {
@@ -497,11 +497,14 @@ func (s *syncRun) syncAppRepos() {
 	s.buildGpuiApp()
 }
 
+// GpuiRepo is built from gs's own checkout instead of pulled with MacAppRepos.
+const GpuiRepo = "gentle-shell-gpui"
+
 // buildGpuiApp compiles the Rust desktop app from main in gs's own checkout, on
 // hosts that have a gentle-shell-gpui clone. It runs on every sync because
 // incremental cargo makes a no-change build cheap.
 func (s *syncRun) buildGpuiApp() {
-	const repo = "gentle-shell-gpui"
+	const repo = GpuiRepo
 	label := repo + " build (release)"
 	dir := filepath.Join(s.e.Clones(), repo)
 	if !isDir(filepath.Join(dir, ".git")) {

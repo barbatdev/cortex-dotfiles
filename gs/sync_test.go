@@ -378,3 +378,30 @@ func TestSyncReportsAGpuiFetchFailureWithoutBuilding(t *testing.T) {
 	contains(t, s.out.String(), "gentle-shell-gpui build (release)  FAILED")
 	notContains(t, s.readCalls(), "cargo")
 }
+
+func TestSyncBuildsMainAfterAnUpstreamTagMoves(t *testing.T) {
+	s := consumerHost(t)
+	dir := gpuiClone(t, s)
+	git(t, dir, "tag", "nightly")
+	git(t, dir, "push", "-q", "origin", "nightly")
+	if err := runSync(s); err != nil {
+		t.Fatalf("sync failed: %v\n%s", err, s.out.String())
+	}
+	pushMain(t, dir, "app.rs", "v2\n")
+	git(t, dir, "tag", "-f", "nightly")
+	git(t, dir, "push", "-q", "-f", "origin", "nightly")
+	if err := runSync(s); err != nil {
+		t.Fatalf("sync failed: %v\n%s", err, s.out.String())
+	}
+	contains(t, s.readCalls(), "src=v2")
+}
+
+func TestLsListsGpuiWorktrees(t *testing.T) {
+	s := consumerHost(t)
+	dir := gpuiClone(t, s)
+	git(t, dir, "worktree", "add", "-q", "-b", "x", filepath.Join(s.home, "dev", "worktrees", "gpui-x"))
+	if err := cmdLs(s.env); err != nil {
+		t.Fatal(err)
+	}
+	contains(t, s.out.String(), "gpui-x")
+}
