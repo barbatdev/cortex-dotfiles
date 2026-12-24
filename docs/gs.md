@@ -4,7 +4,7 @@
 
 ## Install
 
-`./install.sh` builds it into `~/.local/bin/gs`. After that, `gs sync` rebuilds it from the dotfiles clone, but only while that clone is clean and on `main`. A feature branch is never installed as `gs`.
+`./install.sh` builds it into `~/.local/bin/gs`. After that, `gs sync` rebuilds it from dotfiles `main`, whatever branch or local changes the dotfiles clone has. A feature branch is never installed as `gs`.
 
 ```bash
 cd gs && go build -trimpath -buildvcs=false -o ~/.local/bin/gs .   # manual build
@@ -36,7 +36,13 @@ Plain `gs [args]` runs the official `gentle-shell` with the arguments unchanged 
 6. Workshop only: `pnpm install` in gentle-shell, `npm install` in the engram Pi plugin, and registration of `~/.pi/gentle-ai/dev-binary.json` (mode 0600).
 7. `gentle-ai sync --agents claude-code`. `GS_SYNC_AGENTS=a,b` changes the agents and `GS_SKIP_AI_SYNC=1` skips this step. Workshop then runs `gentle-shell --isolated setup`.
 8. Restarts the Engram service (LaunchAgent `com.gentleman-programming.engram` or the systemd user unit `engram.service`) when Engram changed or a running engram uses an old binary. Agent MCP clients still need `/mcp` → reconnect.
-9. Pulls the dotfiles clone (clean, on `main`; `GS_SKIP_DOTFILES=1` skips), rebuilds `gs` from it, and on consumer hosts pulls the clean `gentle-dot` and `gentle-shell-desktop` clones.
+9. Dotfiles (`GS_SKIP_DOTFILES=1` skips both):
+   - Pulls the dotfiles clone when it is clean and on `main`. The live configs are symlinks into that clone, so otherwise it is left alone and the step says how many commits it is behind.
+   - Rebuilds `gs` from dotfiles `main`, always.
+
+   Consumer hosts then pull the clean `gentle-dot` and `gentle-shell-desktop` clones and, when a `gentle-shell-gpui` clone exists, build that app from `main`. The binary is `~/.local/share/gs/src/gentle-shell-gpui/target/release/gentle-shell-gpui`; the installed `Gentle Shell.app` is not replaced.
+
+   `gs` and `gentle-shell-gpui` are built in gs's own checkouts under `~/.local/share/gs/src`, fetched from the `origin` of your clones. Do not work there: every sync resets tracked files to `main`. Deleting them only costs a new download and a full build.
 10. Runs the `gs doctor` checks. Any failure prints `INCOMPLETE — failed: …` and exits 1.
 
 ## gs doctor

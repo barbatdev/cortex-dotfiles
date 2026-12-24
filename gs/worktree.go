@@ -333,7 +333,7 @@ func cmdBase(e *Env, args []string) error {
 }
 
 func cmdLs(e *Env) error {
-	for _, repo := range append(append([]string{}, Repos...), MacAppRepos...) {
+	for _, repo := range append(append([]string{GpuiRepo}, Repos...), MacAppRepos...) {
 		dir := filepath.Join(e.Clones(), repo)
 		if !isDir(filepath.Join(dir, ".git")) {
 			continue
