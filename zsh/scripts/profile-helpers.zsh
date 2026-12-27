@@ -106,7 +106,8 @@ grefactoria() { _ghostty_with_profile grefactoria refactoria "$@"; }
 #region Herdr Desktop screens
 # Installs the repo's Herdr Desktop files into one home (~/.config/herdr-app or
 # ~/.config/herdr-app-N): theme, layout, keys and each refactoria mod's main.js
-# and mod.json are linked; imported modules (*.js) and icons are copied, because
+# and mod.json are linked; imported modules (*.js), root images (*.svg, *.png)
+# and icons/*.svg are copied, because
 # Herdr refuses imports and images that resolve outside the mod folder. Removes
 # installed refactoria-* mods the repo no longer has. Prints the mods that are
 # new to this home: a running window needs a restart to load them.
@@ -129,7 +130,9 @@ _herdr_home_sync() {
             [[ -e "$mod/$f" ]] && ln -sfn "$mod/$f" "$home/mods/${mod:t}/$f"
         done
     done
-    for asset in "$desktop"/mods/refactoria-*/*.js(N.) "$desktop"/mods/refactoria-*/icons/*.svg(N.); do
+    for asset in "$desktop"/mods/refactoria-*/*.js(N.) \
+        "$desktop"/mods/refactoria-*/*.svg(N.) "$desktop"/mods/refactoria-*/*.png(N.) \
+        "$desktop"/mods/refactoria-*/icons/*.svg(N.); do
         [[ "${asset:t}" == main.js ]] && continue
         f="${asset#$desktop/}"
         [[ -L "$home/$f" ]] && rm -f "$home/$f"
