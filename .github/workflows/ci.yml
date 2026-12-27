@@ -52,6 +52,9 @@ jobs:
             shellcheck --severity=error --shell=bash "${bash_files[@]}"
           fi
 
+      - name: Check Gentle Shell theme colors match the Pi theme
+        run: gentle-shell/themes/sync-colors.sh --check
+
       - name: Validate JSON configs
         shell: bash
         run: |
