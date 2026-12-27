@@ -1,0 +1,38 @@
+# Rex al límite: personalización y automatización
+
+Explorar hasta dónde llega la personalización de Rex (terminal + multiplexor, Superlogical) y portar lo que hoy hace Herdr. Rama `feat/rex`, worktree `cortex-dotfiles-rex`.
+
+## Specs
+
+- S1 (usuario, verbatim): "vamos a llevar rex al límite. Quiero ver que capacidad tiene en cuanto a personalización. Lo primero es ver si podemos mudar el estilo visual de herdr a rex"
+- S2 (usuario, elección): Lua avanzado — acciones propias con `rex.ui.pick` (p. ej. selector de worktrees/proyectos que abre sesiones armadas).
+- S3 (usuario, elección): Eventos — `rex.on` reaccionando a cambios de cwd o fin de comandos, al estilo de los mods de agentes de Herdr.
+- S4 (usuario, elección): Program status protocol — que los agentes reporten working/blocked/done y se vea en las tabs, como `refactoria-agents`.
+- S5 (usuario, verbatim): "en orden del 1 al 3. Igualmente me gustaría armar un roadmap con pruebas, odd y un todo" — cada etapa con pruebas reproducibles.
+
+## Descubrimientos
+
+- Ajustes visuales de Rex for Mac viven en `defaults` (`com.superlogical.rex`, claves `Workspace.*`, nombres extraídos del binario) y se aplican en vivo. No hay acciones ni Lua para Settings.
+- Themes custom: blob JSON en `Workspace.customThemes`; el import requiere la GUI (Settings → Themes → Import Theme, formato Ghostty/iTerm).
+- `init.lua` es Lua 5.1; `rex config check` valida la carga; `rex do` ejecuta scripts Lua contra el server.
+
+## Tasks
+
+- T1 (S1): look RefactorIA de Herdr en Rex — `rex/init.lua` versionado, `rex/themes/refactoria`, `rex/appearance.sh`. Prueba: `rex config check` + `defaults read` + captura visual. Commit `de4cc8e`. ✅
+- T2 (S5): roadmap ODD + pruebas — este documento, entrada en `odd/roadmap.md`, `tests/rex_test.py` (unittest; checks vivos se saltean sin rex). ✅
+- T3 (S2): acciones Lua con `rex.ui.pick` — selector de worktrees/proyectos que abre sesión con layout. Prueba: acción listada en `rex actions` e invocable no interactivamente. Commit 3a93a82. ✅
+- T4 (S3): handlers `rex.on` — reacción a cwd/fin de programa. Prueba: script `rex do` que dispara el evento y verifica el efecto. Commit ba90e93. ✅
+- T5 (S4): program status protocol desde agentes (Pi/Claude) hacia tabs de Rex. Resuelto sin código: gentle-shell y Claude Code ya emiten OSC 7501 nativamente (ver L9). Commit 37f20a4. ✅
+
+## Log
+
+- L1 (usuario): "en un nuevo wortree vamos a trabajar en algo nuevo, es un terminal llamado rex. Ya tienes skills instaladas para poder manejarlo completamente"
+- L2 (usuario): "vamos a llevar rex al límite. Quiero ver que capacidad tiene en cuanto a personalización. Lo primero es ver si podemos mudar el estilo visual de herdr a rex"
+- L3 (usuario): "si vamos con todo, paso a paso a ver hasta donde llegamos" → T1 hecho; usuario: "quedó divino".
+- L4 (usuario): "todo eso estoy seguro que pudiste haberlo hecho vos directamente" → ajustes de UI aplicados vía `defaults` en lugar de pedirlos en la GUI.
+- L5 (usuario): "en orden del 1 al 3. Igualmente me gustaría armar un roadmap con pruebas, odd y un todo"
+- L6: T3 — `rex config check` falló con `rex.action: field "keywords" must be a string, got table` (un error tumba toda la config); corregido y cubierto por `LiveConfigTest`. 313 worktrees listados en ~1s.
+- L7: T4 — `rex/events.lua` + `rex/events_lib.lua`; RED: `module events_lib not found` y label `'shell' != 'events-repo'`. La zsh actual no emite OSC 7 en `cd` (solo llega `process_changed`), así que el test e2e emite OSC 7 explícito. GREEN: `python3 -m unittest tests/rex_test.py` → 9 tests OK.
+- L8: zsh no emitía OSC 7 → `terminal.pwd_changed` nunca llegaba en uso diario. Agregado hook `chpwd` en `zsh/zshrc` (solo con `$REX_BLOCK`); verificado en vivo: `cd` → label `cortex-dotfiles-rex`.
+- L9: T5 — `program_status` en vivo: gentle-shell reporta `app=gentle-shell state=working`; Claude Code reporta `app=claude-code state=done msg=<resumen>`. Un puente desde `agent-state` no sirve: Rex liga cada registro al proceso que lo escribe y descarta `working`/`blocked` al salir ese proceso o al volver el prompt (probado: Python vivo → registro presente; CLI que termina → vacío). Usuario eligió verificar Claude primero; puente descartado.
+- L10: follow-ups de review del PR #141: OSC 7 codifica `%` → `%25` antes de espacios (test RED→GREEN con dir `a%41b c`); `rex config check` respeta `REX_CONFIG` (test ahora asserta `path:`); test de symlink de `worktrees.lua` en `install.sh`.

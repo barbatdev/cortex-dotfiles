@@ -38,6 +38,11 @@ Tema pi `refactoria` + starship con config del repo. Fish/Claude/Herdr no aplica
 sesión observada por el usuario (mismo gate que los rollouts de octubre).
 - Feature: `odd/tasks/refactoria-nan-themes.md`
 
+### E7 — Rex al límite · **EN CURSO** (T1 look Herdr hecho)
+Explorar la personalización de Rex y portar lo de Herdr: look RefactorIA, acciones Lua
+con `rex.ui.pick`, eventos `rex.on`, program status protocol en tabs.
+- Feature: `odd/tasks/rex-limits.md` · Pruebas: `tests/rex_test.py`
+
 ### E5 — limpieza de residuos de migración · **PENDIENTE**
 Cuarentenas de mise (~7 GB entre máquinas), backups de wrappers `*.wrapper-backup*`,
 `settings.json.pre-*` — borrar solo tras una semana sin incidencias.
