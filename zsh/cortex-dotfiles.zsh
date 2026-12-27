@@ -44,6 +44,12 @@ if [[ -z "$PNPM_HOME" && -d "$HOME/.local/share/pnpm" ]]; then
     export PNPM_HOME="$HOME/.local/share/pnpm"
 fi
 [[ -n "$PNPM_HOME" && -d "$PNPM_HOME" ]] && _cortex_dotfiles_path_prepend "$PNPM_HOME"
+
+# Linux: an inherited PATH may already hold ~/.local/bin after /usr/bin, where the
+# prepend helper leaves it alone; move it ahead so `gs` is not Ghostscript.
+if [[ "$(uname)" != Darwin ]]; then
+    path=("$HOME/.local/bin" ${path:#$HOME/.local/bin})
+fi
 #endregion
 
 #region Zsh Options
