@@ -69,7 +69,8 @@ const usage = `gs - gentle-shell on main, plus one disposable worktree per PR
                              when behind), then pinned go installs of gentle-ai
                              and engram into staging (GitHub main through gh)
                            - workshop: builds from the clean clones in ~/dev/gentle
-                             into staging
+                             into staging; Pi in the gentle-shell clone moves to its
+                             latest release, not the older one in the lockfile
                            - both: verify staged binaries (version, engram
                              instance-id), then atomically install in ~/.local/bin;
                              other steps run with GOBIN in quarantine
