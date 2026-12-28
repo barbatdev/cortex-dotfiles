@@ -29,7 +29,9 @@ func workshopHost(t *testing.T) *sandbox {
 		c := filepath.Join(s.env.Clones(), r)
 		os.MkdirAll(c, 0o755)
 		git(t, c, "init", "-q", "-b", "main")
-		git(t, c, "commit", "-q", "--allow-empty", "-m", "init")
+		os.WriteFile(filepath.Join(c, "pnpm-lock.yaml"), []byte("pi 1.8.0\n"), 0o644)
+		git(t, c, "add", "pnpm-lock.yaml")
+		git(t, c, "commit", "-q", "-m", "init")
 		bare := filepath.Join(origins, r+".git")
 		git(t, c, "clone", "-q", "--bare", c, bare)
 		git(t, c, "remote", "add", "origin", bare)
@@ -81,4 +83,38 @@ func TestWorkshopSyncRefusesDirtyClone(t *testing.T) {
 	}
 	contains(t, s.out.String(), "has local changes; clean clones only")
 	contains(t, fileBody(t, s.env.Target("engram")), "engram 3.6.2")
+}
+
+// stubPiUpdate makes pnpm rewrite the lockfile on `update`, as the real one does
+// even with --no-save, and returns the lockfile of the gentle-shell clone.
+func stubPiUpdate(s *sandbox, exit string) string {
+	s.stub("pnpm", `echo "pnpm $*" >> "$CALLS"
+[ "$1" = update ] && { echo "pi latest" > pnpm-lock.yaml; exit `+exit+`; }
+exit 0`)
+	return filepath.Join(s.env.Clones(), "gentle-shell", "pnpm-lock.yaml")
+}
+
+func TestWorkshopSyncKeepsLatestPi(t *testing.T) {
+	s := workshopHost(t)
+	lock := stubPiUpdate(s, "0")
+	if err := runSync(s); err != nil {
+		t.Fatalf("workshop sync failed: %v\n%s", err, s.out.String())
+	}
+	contains(t, s.readCalls(), "pnpm install --frozen-lockfile --silent\n"+
+		"pnpm update --no-save --silent @earendil-works/pi-coding-agent@latest @earendil-works/pi-ai@latest @earendil-works/pi-tui@latest\n")
+	if got := fileBody(t, lock); got != "pi 1.8.0\n" {
+		t.Fatalf("the clone's lockfile must be restored, is %q", got)
+	}
+}
+
+func TestWorkshopSyncReportsFailedPiUpdate(t *testing.T) {
+	s := workshopHost(t)
+	lock := stubPiUpdate(s, "1")
+	if runSync(s) == nil {
+		t.Fatal("a failed Pi update must fail the sync")
+	}
+	contains(t, s.out.String(), "INCOMPLETE — failed: gentle-shell Pi update (latest)")
+	if got := fileBody(t, lock); got != "pi 1.8.0\n" {
+		t.Fatalf("the clone's lockfile must be restored, is %q", got)
+	}
 }

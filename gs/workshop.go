@@ -63,13 +63,28 @@ func (s *syncRun) pullClones() map[string]source {
 func (s *syncRun) workshopDeps() {
 	shell := filepath.Join(s.e.Clones(), "gentle-shell")
 	out, err := s.e.Output(shell, "pnpm", "install", "--frozen-lockfile", "--silent")
-	s.step("gentle-shell pnpm install", err, out)
+	if s.step("gentle-shell pnpm install", err, out) {
+		s.updatePi(shell)
+	}
 	plugin := filepath.Join(s.e.Clones(), "engram", "plugin", "pi")
 	if isDir(plugin) {
 		out, err := s.e.Output(plugin, "npm", "install", "--no-save", "--no-audit", "--no-fund", "--omit=peer", "--silent")
 		s.step("engram pi plugin npm install", err, out)
 	}
 	s.step("gentle-ai dev-binary registration", registerDevBinary(s.e), "")
+}
+
+// updatePi moves the clone to Pi's latest release. The repo's lockfile can pin an
+// older Pi that does not know the newest models, and Pi loads this clone. pnpm
+// rewrites the lockfile even with --no-save, so it is always restored: a dirty
+// clone would fail the next sync.
+func (s *syncRun) updatePi(shell string) {
+	out, err := s.e.Output(shell, "pnpm", "update", "--no-save", "--silent",
+		"@earendil-works/pi-coding-agent@latest", "@earendil-works/pi-ai@latest", "@earendil-works/pi-tui@latest")
+	s.step("gentle-shell Pi update (latest)", err, out)
+	if out, err := s.e.Output(shell, "git", "checkout", "-q", "--", "pnpm-lock.yaml"); err != nil {
+		s.step("gentle-shell lockfile restore", err, out)
+	}
 }
 
 // DevBinaryRegistration is install-level state the official launcher reads
